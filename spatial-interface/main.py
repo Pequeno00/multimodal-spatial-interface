@@ -19,6 +19,7 @@ options = HandLandmarkerOptions(
 )
 detector = HandLandmarker.create_from_options(options)
 
+
 def main():
     # Initialize video capture
     cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
@@ -27,12 +28,18 @@ def main():
         return
 
     start = time.monotonic()
+    t = 0
+    seq = 0
+
     while True:
         # Capture frame-by-frame
         ret, frame = cap.read()
         if not ret:
             print("Error: Could not read frame.")
             break
+
+        t = int(time.time()*1000)
+        seq = seq + 1
 
         # Display the resulting frame
         frame = cv2.flip(frame, 1)
@@ -47,7 +54,7 @@ def main():
         if (results.hand_landmarks):
             ponta_indicador = results.hand_landmarks[0][8]
             pulso = results.hand_landmarks[0][0]
-            mensagem = json.dumps({"x": ponta_indicador.x, "y": ponta_indicador.y, "z": ponta_indicador.z})
+            mensagem = json.dumps({"x": ponta_indicador.x, "y": ponta_indicador.y, "z": ponta_indicador.z, "t": t, "seq": seq})
             sock.sendto(mensagem.encode(), ("127.0.0.1", 5052))
 
         # Break the loop on 'q' key press

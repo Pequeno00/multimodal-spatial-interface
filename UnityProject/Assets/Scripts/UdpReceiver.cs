@@ -3,6 +3,7 @@ using System.Net;
 using System.Text;
 using UnityEngine;
 using System.Threading;
+using System;
 
 public class UdpReceiver : MonoBehaviour
 {
@@ -15,6 +16,11 @@ public class UdpReceiver : MonoBehaviour
     private Vector3 targetPosition;
     [SerializeField] private float minX, maxX, minY, maxY;
     [SerializeField] private float smoothing = 13f;
+
+    private long latencieSum = 0;
+    private int packetCount = 0;
+
+    private const int LogWindow = 30;
     
     [System.Serializable]
     public class HandData
@@ -22,6 +28,8 @@ public class UdpReceiver : MonoBehaviour
         public float x;
         public float y;
         public float z;
+        public long t;
+        public int seq;
     }
 
     void Start()
@@ -92,6 +100,17 @@ public class UdpReceiver : MonoBehaviour
         {
             HandData handData = JsonUtility.FromJson<HandData>(data);
             targetPosition = new Vector3(Mathf.Lerp(minX, maxX, handData.x), Mathf.Lerp(minY, maxY, 1 - handData.y), targetPosition.z);
+            long latencyMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - handData.t;
+            latencieSum += latencyMs;
+            packetCount++;
+
+            if (packetCount >= LogWindow)
+            {
+                double averageLatency = (double)latencieSum / packetCount;
+                Debug.Log("Average Latency over last " + LogWindow + " packets: " + averageLatency + " ms (Last packet seq: " + handData.seq + ")");
+                latencieSum = 0;
+                packetCount = 0;
+            }
         }
         catch (System.Exception ex)
         {
