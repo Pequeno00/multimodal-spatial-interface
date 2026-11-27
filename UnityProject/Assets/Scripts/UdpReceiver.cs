@@ -10,6 +10,7 @@ public class UdpReceiver : MonoBehaviour
     private UdpClient udpClient;
     private Thread receiveThread;
     private string receivedData;
+    private long receivedArrivalMs;
     private object dataLock = new object();
     private int port = 5052;
     private volatile bool isRunning;
@@ -17,7 +18,8 @@ public class UdpReceiver : MonoBehaviour
     [SerializeField] private float minX, maxX, minY, maxY;
     [SerializeField] private float smoothing = 13f;
 
-    private long latencieSum = 0;
+    private long arrivalLatencySum = 0;
+    private long updateLatencySum = 0;
     private int packetCount = 0;
 
     private const int LogWindow = 30;
@@ -50,10 +52,12 @@ public class UdpReceiver : MonoBehaviour
             try
             {
                 byte[] data = udpClient.Receive(ref remoteEndPoint);
+                long arrivalTimeMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                 string message = Encoding.UTF8.GetString(data);
                 lock (dataLock)
                 {
                     receivedData = message;
+                    receivedArrivalMs = arrivalTimeMs;
                 }
             }
             catch (SocketException ex)
@@ -79,36 +83,42 @@ public class UdpReceiver : MonoBehaviour
     {
         float alpha = 1 - Mathf.Exp(-smoothing * Time.deltaTime);
         string dataToProcess = null;
+        long arrivalTimeMs = 0;
         lock (dataLock)
         {
             if (!string.IsNullOrEmpty(receivedData))
             {
                 dataToProcess = receivedData;
                 receivedData = null; // Clear after processing
+                arrivalTimeMs = receivedArrivalMs;
             }
         }
         if (dataToProcess != null)
         {
-            ProcessData(dataToProcess);
+            ProcessData(dataToProcess, arrivalTimeMs);
         }
         transform.position = Vector3.Lerp(transform.position, targetPosition, alpha);
     }
 
-    private void ProcessData(string data)
+    private void ProcessData(string data, long arrivalTimeMs)
     {
         try
-        {
+        {   long updateTimeMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             HandData handData = JsonUtility.FromJson<HandData>(data);
             targetPosition = new Vector3(Mathf.Lerp(minX, maxX, handData.x), Mathf.Lerp(minY, maxY, 1 - handData.y), targetPosition.z);
-            long latencyMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - handData.t;
-            latencieSum += latencyMs;
+            long arrivalLatencyMs = arrivalTimeMs - handData.t;
+            long updateLatencyMs = updateTimeMs - handData.t;
+            arrivalLatencySum += arrivalLatencyMs;
+            updateLatencySum += updateLatencyMs;
             packetCount++;
 
             if (packetCount >= LogWindow)
             {
-                double averageLatency = (double)latencieSum / packetCount;
-                Debug.Log("Average Latency over last " + LogWindow + " packets: " + averageLatency + " ms (Last packet seq: " + handData.seq + ")");
-                latencieSum = 0;
+                double averageArrivalLatency = (double)arrivalLatencySum / packetCount;
+                double averageUpdateLatency = (double)updateLatencySum / packetCount;
+                Debug.Log($"[latency] arrival {averageArrivalLatency:F1} ms | update {averageUpdateLatency:F1} ms | last seq {handData.seq}");
+                arrivalLatencySum = 0;
+                updateLatencySum = 0;
                 packetCount = 0;
             }
         }
