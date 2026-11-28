@@ -21,6 +21,8 @@ public class UdpReceiver : MonoBehaviour
     private long arrivalLatencySum = 0;
     private long updateLatencySum = 0;
     private int packetCount = 0;
+    private int previousSeq = -1;
+    private int lostFrames = 0;
 
     private const int LogWindow = 30;
     
@@ -103,9 +105,21 @@ public class UdpReceiver : MonoBehaviour
     private void ProcessData(string data, long arrivalTimeMs)
     {
         try
-        {   long updateTimeMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        {   
+            long updateTimeMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             HandData handData = JsonUtility.FromJson<HandData>(data);
             targetPosition = new Vector3(Mathf.Lerp(minX, maxX, handData.x), Mathf.Lerp(minY, maxY, 1 - handData.y), targetPosition.z);
+
+            if (previousSeq != -1 && handData.seq > previousSeq + 1)
+            {
+                lostFrames += handData.seq - previousSeq - 1;
+            }
+            else if (handData.seq <= previousSeq)
+            {
+                Debug.LogWarning($"Sender reset detected. Previous seq: {previousSeq}, Current seq: {handData.seq}");
+            }
+            previousSeq = handData.seq;
+
             long arrivalLatencyMs = arrivalTimeMs - handData.t;
             long updateLatencyMs = updateTimeMs - handData.t;
             arrivalLatencySum += arrivalLatencyMs;
@@ -116,10 +130,11 @@ public class UdpReceiver : MonoBehaviour
             {
                 double averageArrivalLatency = (double)arrivalLatencySum / packetCount;
                 double averageUpdateLatency = (double)updateLatencySum / packetCount;
-                Debug.Log($"[latency] arrival {averageArrivalLatency:F1} ms | update {averageUpdateLatency:F1} ms | last seq {handData.seq}");
+                Debug.Log($"[latency] arrival {averageArrivalLatency:F1} ms | update {averageUpdateLatency:F1} ms | last seq {handData.seq} | lost {lostFrames}");
                 arrivalLatencySum = 0;
                 updateLatencySum = 0;
                 packetCount = 0;
+                lostFrames = 0;
             }
         }
         catch (System.Exception ex)

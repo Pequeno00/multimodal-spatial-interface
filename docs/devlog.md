@@ -54,11 +54,35 @@ Python vision node (OpenCV + MediaPipe HandLandmarker) -> UDP JSON on `127.0.0.1
 - Tuning *(qualitative)*: lower `smoothing` values gave less jitter; `13` was chosen as the best subjective balance.
 - Observed trade-off *(qualitative)*: at `13` there is **noticeable lag when the hand moves fast**. This is the expected cost of a fixed-strength filter: the same smoothing is applied whether the hand is still or fast, so it cannot remove jitter at rest without also delaying fast motion. This motivates comparing against the One Euro filter, which adapts its smoothing to hand speed. The `smoothing` value is a single tunable parameter, so it can be swept and measured once instrumentation exists.
 
+## 2026-11-26 to 2026-11-28: Instrumentation (capture timestamp, sequence number, latency, loss)
+
+**Payload.** Each UDP message now carries `t` (capture time, Unix epoch ms, integer) and `seq` (frame counter). `t` is stamped right after `cap.read()` returns, before flip, inference and send, so it marks the start of the pipeline. `seq` increments for **every captured frame**, including frames where no hand is found (those send nothing), so gaps in `seq` at the receiver reveal frames that never arrived.
+
+- Bugs found in review: (1) `seq` and `t` were module-level variables that `main()` then assigned to, which makes them local to the function and raises `UnboundLocalError` on the first `seq + 1`; the counters now live inside `main()`. (2) `time.time() * 1000` is a float with decimals; it is wrapped in `int()` so Unity's `JsonUtility` can read it into a `long`.
+
+**Unity side.** `HandData` gained `long t` and `int seq` (a `float` cannot hold a Unix timestamp in ms). Two latencies are logged as a 30-packet average:
+- *arrival latency*: `t_arrival - t_capture`, where `t_arrival` is stamped in `ReceiveLoop` immediately after `Receive()` returns. The arrival time must travel with the message, so the string and its timestamp are written together inside the same `lock` block; otherwise `Update` could pair a message with another packet's timestamp.
+- *update latency*: `t_update - t_capture`, stamped at the top of `ProcessData` (before parsing) on the main thread.
+
+**Measured results** *(Unity Editor, development machine, mean of 30 packets read from the Console; rough figures, not yet a rigorous measurement)*:
+- Arrival latency about 10.4-13 ms; update latency about 11.6-14.5 ms. So almost all of the pipeline latency happens **before** Unity (inference plus UDP on the Python side); the main-thread handoff costs only about 1.2-1.9 ms.
+- I had predicted a handoff of about half a frame (~8 ms at 60 fps). The measured value suggests the Editor renders a frame every ~3 ms in this nearly empty scene (frame rate not verified). The handoff cost depends on Unity's frame rate, so it must be reported together with the conditions (a build capped at 60 fps would show more).
+- The camera delivers 30 fps: `seq` advances by exactly 30 per second while the hand is in view.
+- Python 3.13.0 is used; as far as I recall, 3.13 made `time.time()` high resolution on Windows (to be confirmed in the release notes). Unity's `DateTimeOffset.UtcNow` resolution is still unverified. Averages vary smoothly, which suggests no ~15 ms clock quantisation, but only per-packet data can confirm it.
+
+**Tracking loss.** Gap per packet = `seq - previousSeq - 1`. With the hand out of view, the logged loss matched the sequence arithmetic exactly (e.g. a jump of 160 with 30 packets received gives 130 lost frames; 78 minus 30 gives 48). Hand in view: 0 lost.
+- Restart bug: restarting `main.py` while Unity kept running reset `seq` to 1, producing a negative "loss" (-742). Fix: only count a gap when `seq > previousSeq + 1`; if `seq <= previousSeq` the sender restarted, so a warning is logged and nothing is added.
+- Known simplifications: frames before the first detection of a run (and after a restart) are not counted as lost, because Unity has no earlier `seq` to compare with; a log window that straddles a restart mixes packets from both runs. "Lost" here includes frames without a hand and, rarely, packets overwritten in the latest-only buffer before `Update` read them, so tracking loss and packet loss cannot yet be separated.
+
+**Limitations to state in the write-up.** This measures software pipeline latency only, from the moment `cap.read()` returns to Unity's `Update`. Camera exposure and buffering, and display latency, need an external method such as slow-motion video.
+
+**Idea to test (not done yet):** `cv2.imshow` is called before inference and the send, so it counts against the arrival latency. Moving `imshow`/`waitKey` after `sendto` should lower it; to be measured before/after with the CSV.
+
 ## Open questions and next steps
 
 - **Filter comparison (next):** exponential smoothing is in place (`smoothing = 13`, with lag on fast movement). Next, compare it against the One Euro filter (Casiez et al., CHI 2012), which adapts smoothing to speed to trade lag against jitter, and quantify both once instrumentation exists.
 - **Bottom-of-image loss:** remap the usable input range with `Mathf.InverseLerp`, and/or reposition the camera.
-- **Instrumentation:** add a capture timestamp (Unix ms) to the UDP payload; log latency, jitter and tracking loss to CSV; analyse in a notebook. Note that a shared timestamp measures pipeline latency (capture to Unity `Update`) only. Camera exposure and display latency need an external method such as slow-motion video.
+- **Instrumentation (in progress):** capture timestamp, sequence number, arrival/update latency and lost-frame counting are done (see 2026-11-26 to 2026-11-28). Next: log one row per packet to CSV (seq, gap, t_capture, t_arrival, t_update, target and smoothed position, smoothing), then analyse latency distribution, jitter and tracking loss in a notebook. A shared timestamp measures pipeline latency (capture to Unity `Update`) only; camera exposure and display latency need an external method such as slow-motion video.
 - **Interaction:** pinch to grab (thumb-index distance normalised by hand size, with hysteresis), then scaling.
 - **Multimodal:** voice commands combined with gesture.
 - **Housekeeping:** `.gitattributes` for line endings; README architecture diagram and demo GIF.
