@@ -54,11 +54,77 @@ Python vision node (OpenCV + MediaPipe HandLandmarker) -> UDP JSON on `127.0.0.1
 - Tuning *(qualitative)*: lower `smoothing` values gave less jitter; `13` was chosen as the best subjective balance.
 - Observed trade-off *(qualitative)*: at `13` there is **noticeable lag when the hand moves fast**. This is the expected cost of a fixed-strength filter: the same smoothing is applied whether the hand is still or fast, so it cannot remove jitter at rest without also delaying fast motion. This motivates comparing against the One Euro filter, which adapts its smoothing to hand speed. The `smoothing` value is a single tunable parameter, so it can be swept and measured once instrumentation exists.
 
+## 2026-11-26 to 2026-11-28: Instrumentation (capture timestamp, sequence number, latency, loss)
+
+**Payload.** Each UDP message now carries `t` (capture time, Unix epoch ms, integer) and `seq` (frame counter). `t` is stamped right after `cap.read()` returns, before flip, inference and send, so it marks the start of the pipeline. `seq` increments for **every captured frame**, including frames where no hand is found (those send nothing), so gaps in `seq` at the receiver reveal frames that never arrived.
+
+- Bugs found in review: (1) `seq` and `t` were module-level variables that `main()` then assigned to, which makes them local to the function and raises `UnboundLocalError` on the first `seq + 1`; the counters now live inside `main()`. (2) `time.time() * 1000` is a float with decimals; it is wrapped in `int()` so Unity's `JsonUtility` can read it into a `long`.
+
+**Unity side.** `HandData` gained `long t` and `int seq` (a `float` cannot hold a Unix timestamp in ms). Two latencies are logged as a 30-packet average:
+- *arrival latency*: `t_arrival - t_capture`, where `t_arrival` is stamped in `ReceiveLoop` immediately after `Receive()` returns. The arrival time must travel with the message, so the string and its timestamp are written together inside the same `lock` block; otherwise `Update` could pair a message with another packet's timestamp.
+- *update latency*: `t_update - t_capture`, stamped at the top of `ProcessData` (before parsing) on the main thread.
+
+**Measured results** *(Unity Editor, development machine, mean of 30 packets read from the Console; rough figures, not yet a rigorous measurement)*:
+- Arrival latency about 10.4-13 ms; update latency about 11.6-14.5 ms. So almost all of the pipeline latency happens **before** Unity (inference plus UDP on the Python side); the main-thread handoff costs only about 1.2-1.9 ms.
+- I had predicted a handoff of about half a frame (~8 ms at 60 fps). The measured value suggests the Editor renders a frame every ~3 ms in this nearly empty scene (frame rate not verified). The handoff cost depends on Unity's frame rate, so it must be reported together with the conditions (a build capped at 60 fps would show more).
+- The camera delivers 30 fps: `seq` advances by exactly 30 per second while the hand is in view.
+- Clock resolution was an open question at this stage (Python 3.13.0 on the Python side; Unity's `DateTimeOffset.UtcNow` on the other). The 30-packet averages varied smoothly, but only per-packet data could settle it; see the 2026-11-29 entry below, which found that the capture timestamps sit on a ~16 ms grid.
+
+**Tracking loss.** Gap per packet = `seq - previousSeq - 1`. With the hand out of view, the logged loss matched the sequence arithmetic exactly (e.g. a jump of 160 with 30 packets received gives 130 lost frames; 78 minus 30 gives 48). Hand in view: 0 lost.
+- Restart bug: restarting `main.py` while Unity kept running reset `seq` to 1, producing a negative "loss" (-742). Fix: only count a gap when `seq > previousSeq + 1`; if `seq <= previousSeq` the sender restarted, so a warning is logged and nothing is added.
+- Known simplifications: frames before the first detection of a run (and after a restart) are not counted as lost, because Unity has no earlier `seq` to compare with; a log window that straddles a restart mixes packets from both runs. "Lost" here includes frames without a hand and, rarely, packets overwritten in the latest-only buffer before `Update` read them, so tracking loss and packet loss cannot yet be separated.
+
+**Limitations to state in the write-up.** This measures software pipeline latency only, from the moment `cap.read()` returns to Unity's `Update`. Camera exposure and buffering, and display latency, need an external method such as slow-motion video.
+
+**Idea to test (not done yet):** `cv2.imshow` is called before inference and the send, so it counts against the arrival latency. Moving `imshow`/`waitKey` after `sendto` should lower it; to be measured before/after with the CSV.
+
+## 2026-11-29: Per-packet CSV logging
+
+**What is logged.** One row per processed packet, written to `analysis/data/hand_data_<timestamp>_s<smoothing>.csv` when Play mode stops: `seq, gap, t_capture, t_arrival, t_update, target_x, target_y, pos_x, pos_y, smoothing`. `gap` is the number of frames missed since the previous packet (0 for the first packet and after a sender restart). `target` is the mapped world-space target (the filter's input) and `pos` is the Cube's position after the smoothing step (the filter's output), so jitter and lag can be computed from the same file. The smoothing value is stored in each row and in the filename so runs with different settings can be told apart.
+
+**Design decisions.**
+- The row is built in `Update` **after** the Lerp. `ProcessData` runs before it, so reading `transform.position` there would record the previous frame's position. `ProcessData` therefore returns the packet-specific part of the row (seq, gap, three timestamps) as a string, and `Update` appends the position columns.
+- Rows go into an in-memory `StringBuilder` and are written once in `OnDestroy`; writing to disk inside `Update` could stall a frame and distort the measurement. The cost is that a crash loses the run.
+- Numbers are formatted with `FormattableString.Invariant` so the decimal separator is always a dot, regardless of the machine's locale (the CSV uses commas as separators).
+- No file is written if no packets arrived (a counter of data rows, not counting the header). The file lives outside `Assets/` so Unity does not import it.
+- Raw runs are git-ignored (`analysis/data/*.csv`); curated sample runs can be force-added later.
+
+**Bugs found along the way** (all in the first versions of the logger): the row was appended before `ProcessData`, so it was built from a null string after `receivedData` had been cleared, which threw on every packet and stopped the Cube; the row was appended every rendered frame instead of every packet (~10x too many rows, mostly duplicates); `gap` was computed a second time with an off-by-one and wrong at the first packet and after a restart; the header was counted as a data row, so a header-only file was written when no sender was running.
+
+**First recorded run** *(about 15 s, Unity Editor, `smoothing = 13`; a single run, so impressions rather than conclusions)*:
+- 276 rows covering `seq` 82 to 409 (328 frames) with one gap of 52 lost frames: 328 - 52 = 276, so no packet is missing or duplicated.
+- Arrival latency (`t_arrival - t_capture`): min 8, mean 11.4, max 29 ms. Update minus arrival: min 0, mean 3.4, max 25 ms. The means hide a tail (occasional main-thread waits of several ms, probably Editor frame hitches), which is why the analysis should report percentiles and not only averages. The first rows of a run are warm-up outliers and should be excluded.
+- **Capture timestamps sit on a ~16 ms grid.** Of 274 consecutive-frame intervals, 249 are exactly 32 ms, 23 are exactly 48 ms and only 2 are anything else; the mean is 33.3 ms (30 fps). The arrival and update timestamps taken in Unity have 1 ms resolution. Because arrival latency stays at 8-14 ms and does not spread over an extra 0-16 ms, a coarse clock flooring the time does not explain this; the working hypothesis is that `cap.read()` itself returns on a ~16 ms scheduler tick (Windows timer granularity). This is **unconfirmed**. If true, the real exposure happened earlier than the stamp by up to a frame, so the measured pipeline latency understates camera-to-Unity latency. To be reported as a limitation, and possibly tested with a different capture backend or an external timing method.
+- A gap of 36 frames in an earlier run started right after the target moved rapidly toward the bottom of the image, which fits the bottom-of-image tracking loss noted earlier (one observation, not proof).
+
+## 2026-11-29: Analysis notebook
+
+**Setup.** `analysis/` has its own virtual environment (kept separate from the vision venv so the notebook can be run without installing MediaPipe/OpenCV), `requirements.txt` with pinned `pandas`, `matplotlib` and `jupyter`, and `analysis.ipynb`, committed with its outputs embedded so the plots render on GitHub. The raw CSVs are git-ignored, so a fresh clone cannot re-run it until a curated sample run is committed (to do).
+
+**What it does.** Loads the newest run, derives arrival latency (`t_arrival - t_capture`), main-thread wait (`t_update - t_arrival`) and update latency (`t_update - t_capture`), checks data integrity (`rows + sum(gap) == frames spanned by seq`), and reports percentiles, a latency histogram and latency over time, the capture-interval distribution, tracking-loss events, and target vs smoothed position with gaps shaded. The first 30 rows (about 1 s) are excluded from latency statistics as warm-up.
+
+**Results for the first run** *(the same single 15 s recording at `smoothing = 13`, Unity Editor; 276 rows, 246 after warm-up; descriptive, not conclusions)*:
+
+| latency (ms) | mean | median | p95 | p99 | max |
+|---|---|---|---|---|---|
+| arrival (capture to Unity socket) | 11.3 | 11 | 14 | 17.6 | 22 |
+| main-thread wait (arrival to `Update`) | 3.6 | 2 | 16 | 21 | 25 |
+| update (capture to `Update`) | 14.8 | 13 | 27 | 35.1 | 39 |
+
+- Integrity check passes: 276 rows + 52 lost frames = 328 frames spanned, no sender restarts.
+- **The main-thread wait has a heavy tail**: median 2 ms but p95 16 ms, which pushes the p95 of the full update latency to 27 ms against a median of 13 ms. The mean (14.8) describes neither. Probable cause is Unity Editor frame hitches (not confirmed; should be re-checked in a build with a fixed frame rate).
+- Capture intervals (warm-up excluded): 223 at 32 ms, 20 at 48 ms, one each at 31 and 33 ms; mean 33.3 ms, i.e. 30.0 fps. The ~16 ms grid is reproduced.
+- Tracking loss: one event of 52 frames (about 1.7 s), 15.9% of the frames spanned. This is one event in a short run, not a representative loss rate.
+- **Bottom-of-image loss, second observation.** In this run `target_y` falls steeply to about -0.4 immediately before the gap, as in the earlier run where a 36-frame gap followed a fast downward movement. Two observations in two recordings now point the same way, which supports the `InverseLerp` / camera-position fix, though a controlled test (move the hand slowly down and record where tracking drops) is still needed.
+- The lag introduced by the smoothing is visible as the position curve trailing the target by a fraction of each oscillation. Jitter was **not** measured: it needs a recording with the hand held still.
+
 ## Open questions and next steps
 
 - **Filter comparison (next):** exponential smoothing is in place (`smoothing = 13`, with lag on fast movement). Next, compare it against the One Euro filter (Casiez et al., CHI 2012), which adapts smoothing to speed to trade lag against jitter, and quantify both once instrumentation exists.
-- **Bottom-of-image loss:** remap the usable input range with `Mathf.InverseLerp`, and/or reposition the camera.
-- **Instrumentation:** add a capture timestamp (Unix ms) to the UDP payload; log latency, jitter and tracking loss to CSV; analyse in a notebook. Note that a shared timestamp measures pipeline latency (capture to Unity `Update`) only. Camera exposure and display latency need an external method such as slow-motion video.
+- **Bottom-of-image loss:** remap the usable input range with `Mathf.InverseLerp`, and/or reposition the camera. Now supported by two recordings (see 2026-11-29: Analysis notebook); verify with a controlled slow downward movement and record the `y` value where tracking drops.
+- **Instrumentation (done; measurements to extend):** capture timestamp, sequence number, arrival/update latency, lost-frame counting, per-packet CSV logging and the analysis notebook are in place (see 2026-11-26 to 2026-11-29). Next: repeat runs and report the spread between them; a still-hand recording to quantify jitter; commit one curated sample CSV (`git add -f`) so the notebook can be re-run from a clone. A shared timestamp measures pipeline latency (capture to Unity `Update`) only; camera exposure and display latency need an external method such as slow-motion video.
+- **Latency experiment:** `cv2.imshow` runs before inference and the UDP send; move `imshow`/`waitKey` after `sendto` and compare arrival latency before and after with the notebook.
+- **Capture-time granularity:** check whether the ~16 ms grid in `t_capture` comes from `cap.read()` wake-ups or from the clock, and what it implies for the reported latency.
 - **Interaction:** pinch to grab (thumb-index distance normalised by hand size, with hysteresis), then scaling.
 - **Multimodal:** voice commands combined with gesture.
 - **Housekeeping:** `.gitattributes` for line endings; README architecture diagram and demo GIF.

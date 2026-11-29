@@ -3,18 +3,32 @@ using System.Net;
 using System.Text;
 using UnityEngine;
 using System.Threading;
+using System;
+using System.IO;
 
 public class UdpReceiver : MonoBehaviour
 {
     private UdpClient udpClient;
     private Thread receiveThread;
     private string receivedData;
+    private long receivedArrivalMs;
     private object dataLock = new object();
     private int port = 5052;
     private volatile bool isRunning;
     private Vector3 targetPosition;
     [SerializeField] private float minX, maxX, minY, maxY;
     [SerializeField] private float smoothing = 13f;
+
+    private long arrivalLatencySum = 0;
+    private long updateLatencySum = 0;
+    private int packetCount = 0;
+    private int previousSeq = -1;
+    private int lostFrames = 0;
+    private const int LogWindow = 30;
+
+    StringBuilder sb = new StringBuilder();
+    private int rowCount = 0;
+
     
     [System.Serializable]
     public class HandData
@@ -22,10 +36,13 @@ public class UdpReceiver : MonoBehaviour
         public float x;
         public float y;
         public float z;
+        public long t;
+        public int seq;
     }
 
     void Start()
     {
+        sb.AppendLine("seq,gap,t_capture,t_arrival,t_update,target_x,target_y,pos_x,pos_y,smoothing");
         isRunning = true;
         udpClient = new UdpClient(port);
         targetPosition = transform.position;
@@ -42,10 +59,12 @@ public class UdpReceiver : MonoBehaviour
             try
             {
                 byte[] data = udpClient.Receive(ref remoteEndPoint);
+                long arrivalTimeMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                 string message = Encoding.UTF8.GetString(data);
                 lock (dataLock)
                 {
                     receivedData = message;
+                    receivedArrivalMs = arrivalTimeMs;
                 }
             }
             catch (SocketException ex)
@@ -71,31 +90,71 @@ public class UdpReceiver : MonoBehaviour
     {
         float alpha = 1 - Mathf.Exp(-smoothing * Time.deltaTime);
         string dataToProcess = null;
+        long arrivalTimeMs = 0;
         lock (dataLock)
         {
             if (!string.IsNullOrEmpty(receivedData))
             {
                 dataToProcess = receivedData;
                 receivedData = null; // Clear after processing
+                arrivalTimeMs = receivedArrivalMs;
             }
         }
+        string rowStart = null;
         if (dataToProcess != null)
         {
-            ProcessData(dataToProcess);
+            rowStart = ProcessData(dataToProcess, arrivalTimeMs);
         }
         transform.position = Vector3.Lerp(transform.position, targetPosition, alpha);
+        if (rowStart != null)
+        {
+            sb.AppendLine(FormattableString.Invariant($"{rowStart},{targetPosition.x:F4},{targetPosition.y:F4},{transform.position.x:F4},{transform.position.y:F4},{smoothing}"));
+            rowCount++;
+        }
     }
 
-    private void ProcessData(string data)
+    private string ProcessData(string data, long arrivalTimeMs)
     {
         try
-        {
+        {   
+            long updateTimeMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            int gap = 0;
             HandData handData = JsonUtility.FromJson<HandData>(data);
             targetPosition = new Vector3(Mathf.Lerp(minX, maxX, handData.x), Mathf.Lerp(minY, maxY, 1 - handData.y), targetPosition.z);
+
+            if (previousSeq != -1 && handData.seq > previousSeq + 1)
+            {
+                lostFrames += handData.seq - previousSeq - 1;
+                gap = handData.seq - previousSeq - 1;
+            }
+            else if (handData.seq <= previousSeq)
+            {
+                Debug.LogWarning($"Sender reset detected. Previous seq: {previousSeq}, Current seq: {handData.seq}");
+            }
+            previousSeq = handData.seq;
+
+            long arrivalLatencyMs = arrivalTimeMs - handData.t;
+            long updateLatencyMs = updateTimeMs - handData.t;
+            arrivalLatencySum += arrivalLatencyMs;
+            updateLatencySum += updateLatencyMs;
+            packetCount++;
+
+            if (packetCount >= LogWindow)
+            {
+                double averageArrivalLatency = (double)arrivalLatencySum / packetCount;
+                double averageUpdateLatency = (double)updateLatencySum / packetCount;
+                Debug.Log($"[latency] arrival {averageArrivalLatency:F1} ms | update {averageUpdateLatency:F1} ms | last seq {handData.seq} | lost {lostFrames}");
+                arrivalLatencySum = 0;
+                updateLatencySum = 0;
+                packetCount = 0;
+                lostFrames = 0;
+            }
+            return $"{handData.seq},{gap},{handData.t},{arrivalTimeMs},{updateTimeMs}";
         }
         catch (System.Exception ex)
         {
             Debug.LogError("Failed to process data: " + ex.Message);
+            return null;
         }
     }
 
@@ -105,6 +164,21 @@ public class UdpReceiver : MonoBehaviour
         if (udpClient != null)
         {
             udpClient.Close();
+        }
+        if (rowCount > 0)
+        {
+            string folder = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "analysis", "data"));
+            try
+            {
+                Directory.CreateDirectory(folder);
+                string path = Path.Combine(folder, $"hand_data_{DateTime.Now:yyyyMMdd_HHmmss}_s13.csv");
+                File.WriteAllText(path, sb.ToString());
+                Debug.Log($"Data saved to {path}");
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"Failed to save data to {folder}: {ex.Message}");
+            }
         }
     }
 }
