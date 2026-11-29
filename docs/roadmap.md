@@ -58,27 +58,3 @@ Voice + gesture fusion (the original plan) is now an optional stretch, not a cor
 
 ### Open-source track
 - Start after stage 2, when real issues from this project exist. Pick one or two projects and stay with them (documentation and examples around MediaPipe's Tasks API are the realistic entry). Verify recent activity and issue labels before investing time.
-
-## Milestones (soft targets)
-
-The goal is a **finished, recruiter-ready repository** rather than the maximum number of features: a feature that is half done reads worse than a smaller scope that is complete and measured. Dates are soft; they follow the university calendar (tests and course projects until 10 December, vacation from 11 December).
-
-- **v0.2, about 20 December:** stage 0 and stage 1 done. Honest README (matches the measurements), filter comparison with results, `InverseLerp` fix.
-- **v1.0, around 31 December:** stage 2 done (at least grab, move and rotate; scaling if time allows), README with demo GIF, architecture diagram and results table, one sample CSV so the notebook runs from a fresh clone, tag and GitHub release.
-- **v2, January onward:** stages 3-6 (object to 3D, live loop, metric scale, user study), clearly labelled as in progress in the README until finished.
-
-**v1.0 checklist (what a recruiter sees in the first minute):**
-- Demo GIF at the top of the README and a three-line summary of what it does.
-- Results table with measured numbers (latency p50/p95, tracking loss, jitter before and after filtering) linking to the notebook.
-- Architecture diagram and the design decisions (UDP, separate process, background thread), in a few lines.
-- "How to run" verified on a **fresh clone**.
-- Limitations stated honestly; devlog linked.
-- Repository description and topics set, repository pinned on the GitHub profile.
-
-**Plan B** if stage 2 slips: v1.0 is stages 0-1 plus grab and move. Cut order if time gets tight: voice, user study, live loop.
-
-## Optional stretch
-- Voice + gesture fusion ("make this bigger" while holding the object), framed by Bolt's "Put-That-There".
-
-## Claims to verify before citing
-Papers and models mentioned in planning conversations (for example recent feed-forward reconstruction papers and SAM 3D) and the state of third-party open-source repositories were not verified.
