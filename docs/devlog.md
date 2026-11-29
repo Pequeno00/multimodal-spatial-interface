@@ -91,7 +91,7 @@ Python vision node (OpenCV + MediaPipe HandLandmarker) -> UDP JSON on `127.0.0.1
 
 **Bugs found along the way** (all in the first versions of the logger): the row was appended before `ProcessData`, so it was built from a null string after `receivedData` had been cleared, which threw on every packet and stopped the Cube; the row was appended every rendered frame instead of every packet (~10x too many rows, mostly duplicates); `gap` was computed a second time with an off-by-one and wrong at the first packet and after a restart; the header was counted as a data row, so a header-only file was written when no sender was running.
 
-**First recorded run** *(about 15 s, Unity Editor, `smoothing = 13`; a single run, so impressions rather than conclusions)*:
+**First recorded run** *(about 11 s, Unity Editor, `smoothing = 13`; a single run, so impressions rather than conclusions)*:
 - 276 rows covering `seq` 82 to 409 (328 frames) with one gap of 52 lost frames: 328 - 52 = 276, so no packet is missing or duplicated.
 - Arrival latency (`t_arrival - t_capture`): min 8, mean 11.4, max 29 ms. Update minus arrival: min 0, mean 3.4, max 25 ms. The means hide a tail (occasional main-thread waits of several ms, probably Editor frame hitches), which is why the analysis should report percentiles and not only averages. The first rows of a run are warm-up outliers and should be excluded.
 - **Capture timestamps sit on a ~16 ms grid.** Of 274 consecutive-frame intervals, 249 are exactly 32 ms, 23 are exactly 48 ms and only 2 are anything else; the mean is 33.3 ms (30 fps). The arrival and update timestamps taken in Unity have 1 ms resolution. Because arrival latency stays at 8-14 ms and does not spread over an extra 0-16 ms, a coarse clock flooring the time does not explain this; the working hypothesis is that `cap.read()` itself returns on a ~16 ms scheduler tick (Windows timer granularity). This is **unconfirmed**. If true, the real exposure happened earlier than the stamp by up to a frame, so the measured pipeline latency understates camera-to-Unity latency. To be reported as a limitation, and possibly tested with a different capture backend or an external timing method.
@@ -103,7 +103,7 @@ Python vision node (OpenCV + MediaPipe HandLandmarker) -> UDP JSON on `127.0.0.1
 
 **What it does.** Loads the newest run, derives arrival latency (`t_arrival - t_capture`), main-thread wait (`t_update - t_arrival`) and update latency (`t_update - t_capture`), checks data integrity (`rows + sum(gap) == frames spanned by seq`), and reports percentiles, a latency histogram and latency over time, the capture-interval distribution, tracking-loss events, and target vs smoothed position with gaps shaded. The first 30 rows (about 1 s) are excluded from latency statistics as warm-up.
 
-**Results for the first run** *(the same single 15 s recording at `smoothing = 13`, Unity Editor; 276 rows, 246 after warm-up; descriptive, not conclusions)*:
+**Results for the first run** *(the same single ~11 s recording at `smoothing = 13`, Unity Editor; 276 rows, 246 after warm-up; descriptive, not conclusions)*:
 
 | latency (ms) | mean | median | p95 | p99 | max |
 |---|---|---|---|---|---|
