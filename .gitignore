@@ -12,3 +12,6 @@ __pycache__/
 hand_landmarker.task
 
 *.log
+
+# Raw measurement runs written by the Unity receiver (keep curated samples elsewhere)
+analysis/data/*.csv
