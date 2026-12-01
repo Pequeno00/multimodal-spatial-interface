@@ -177,4 +177,4 @@ The preview window now draws the detected hand so the user can see that tracking
 - **Capture-time granularity:** check whether the ~16 ms grid in `t_capture` comes from `cap.read()` wake-ups or from the clock, and what it implies for the reported latency.
 - **Interaction:** pinch to grab (thumb-index distance normalised by hand size, with hysteresis), then scaling.
 - **Voice (optional stretch):** voice commands combined with gesture; not a core stage (see `roadmap.md`).
-- **Housekeeping:** `.gitattributes` for line endings; README architecture diagram and demo GIF.
+- **Housekeeping:** `.gitattributes` for line endings; README architecture diagram; replace the demo GIF (`docs/media/demo.gif`, 7.4 MB) with a final one after stage 2, with the preview window placed so it does not cover the Cube at the edges of its travel.
