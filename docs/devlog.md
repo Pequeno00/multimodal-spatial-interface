@@ -152,6 +152,10 @@ Python vision node (OpenCV + MediaPipe HandLandmarker) -> UDP JSON on `127.0.0.1
 
 **Result: no measurable effect.** The differences (0.1-0.7 ms) are at or below the 1 ms timestamp resolution and the between-run spread (std 0.2-0.6 ms), so they are noise in either direction. The change stays because it keeps display work off the send path, but it is not a latency optimisation. The ~11 ms arrival latency must therefore come mostly from inference and the UDP hop; timing `detect_for_video` on its own would confirm it (not done). One `after` run had a single 16-frame tracking loss, which does not affect the latency percentiles.
 
+## 2026-12-02: Hand overlay on the preview
+
+The preview window now draws the detected hand so the user can see that tracking works: a skeleton from MediaPipe's `HandLandmarksConnections.HAND_CONNECTIONS`, a dot per landmark, the index fingertip (landmark 8, the point sent to Unity) larger and yellow, and a red "No hand detected" when nothing is found. Landmarks are normalised (0-1), so they are converted to pixels with the frame width and height; the overlay is drawn on the mirrored frame, matching the coordinates the detector saw. Drawing happens after `sendto` and on `frame`, not on the RGB copy given to the detector, so it affects neither detection nor the measured latency (by construction; not re-measured).
+
 ## Open questions and next steps
 
 - **Filter comparison (next):** exponential smoothing is in place (`smoothing = 13`, with lag on fast movement). Next, compare it against the One Euro filter (Casiez et al., CHI 2012), which adapts smoothing to speed to trade lag against jitter, and quantify both once instrumentation exists.
