@@ -2,7 +2,9 @@
 
 A webcam hand-tracking pipeline that moves a 3D object in Unity in real time, built and **measured** end to end: latency, tracking loss and jitter are logged per packet and analysed in a notebook.
 
-*(Demo GIF to be added.)*
+![Webcam preview with the tracked hand next to the Unity Cube following it](docs/media/demo.gif)
+
+*Current version, with the fixed exponential smoothing; the preview (top left) shows the detected hand and the Cube follows the index fingertip.*
 
 ## What it does
 
