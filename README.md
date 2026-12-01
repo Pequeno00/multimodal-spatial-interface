@@ -68,7 +68,7 @@ Requirements: Windows with a webcam, Python 3.13 (tested with 3.13.0), Unity 600
 3. Open the `UnityProject` folder with Unity 6000.6.0f1, open `Assets/Scenes/SampleScene` and press **Play**.
 4. In the terminal from step 1 run `python main.py`. A preview window opens; move your hand in front of the camera. Press `q` in the preview window to quit.
 
-**Recording a run.** When you stop Play mode, Unity writes one CSV row per received packet to `analysis/data/` (only if packets arrived; the file name includes the timestamp and the smoothing value). `analysis/data/*.csv` is git-ignored, so the notebook cannot be re-run from a fresh clone until a sample recording is added. To run it on your own recordings:
+**Recording a run.** When you stop Play mode, Unity writes one CSV row per received packet to `analysis/data/` (only if packets arrived; the file name includes the timestamp and the smoothing value). New recordings are git-ignored; the nine runs analysed in the notebook (`baseline_*`, `after_*`) and one example run are committed, so the notebook runs straight from a clone. The first sections of the notebook analyse the newest `hand_data_*.csv` in the folder. To run it:
 
 ```powershell
 cd analysis

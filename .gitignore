@@ -13,5 +13,9 @@ hand_landmarker.task
 
 *.log
 
-# Raw measurement runs written by the Unity receiver (keep curated samples elsewhere)
+# Raw recordings written by the Unity receiver are ignored; the named runs the
+# notebook analyses (baseline_*, after_*) and the first example run are tracked.
 analysis/data/*.csv
+!analysis/data/baseline_*.csv
+!analysis/data/after_*.csv
+!analysis/data/hand_data_20261129_014733_s13.csv
