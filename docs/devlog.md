@@ -91,9 +91,9 @@ Python vision node (OpenCV + MediaPipe HandLandmarker) -> UDP JSON on `127.0.0.1
 
 **Bugs found along the way** (all in the first versions of the logger): the row was appended before `ProcessData`, so it was built from a null string after `receivedData` had been cleared, which threw on every packet and stopped the Cube; the row was appended every rendered frame instead of every packet (~10x too many rows, mostly duplicates); `gap` was computed a second time with an off-by-one and wrong at the first packet and after a restart; the header was counted as a data row, so a header-only file was written when no sender was running.
 
-**First recorded run** *(about 15 s, Unity Editor, `smoothing = 13`; a single run, so impressions rather than conclusions)*:
+**First recorded run** *(about 11 s, Unity Editor, `smoothing = 13`; a single run, so impressions rather than conclusions)*:
 - 276 rows covering `seq` 82 to 409 (328 frames) with one gap of 52 lost frames: 328 - 52 = 276, so no packet is missing or duplicated.
-- Arrival latency (`t_arrival - t_capture`): min 8, mean 11.4, max 29 ms. Update minus arrival: min 0, mean 3.4, max 25 ms. The means hide a tail (occasional main-thread waits of several ms, probably Editor frame hitches), which is why the analysis should report percentiles and not only averages. The first rows of a run are warm-up outliers and should be excluded.
+- Arrival latency (`t_arrival - t_capture`): min 8, mean 11.4, max 29 ms. Update minus arrival: min 0, mean 3.4, max 25 ms. The mean suggested a tail of occasional main-thread waits of several ms (*correction: this did not reproduce in the six baseline runs, see 2026-11-29: Baseline runs*), but reporting percentiles and not only averages is still the right habit. The first rows of a run are warm-up outliers and should be excluded.
 - **Capture timestamps sit on a ~16 ms grid.** Of 274 consecutive-frame intervals, 249 are exactly 32 ms, 23 are exactly 48 ms and only 2 are anything else; the mean is 33.3 ms (30 fps). The arrival and update timestamps taken in Unity have 1 ms resolution. Because arrival latency stays at 8-14 ms and does not spread over an extra 0-16 ms, a coarse clock flooring the time does not explain this; the working hypothesis is that `cap.read()` itself returns on a ~16 ms scheduler tick (Windows timer granularity). This is **unconfirmed**. If true, the real exposure happened earlier than the stamp by up to a frame, so the measured pipeline latency understates camera-to-Unity latency. To be reported as a limitation, and possibly tested with a different capture backend or an external timing method.
 - A gap of 36 frames in an earlier run started right after the target moved rapidly toward the bottom of the image, which fits the bottom-of-image tracking loss noted earlier (one observation, not proof).
 
@@ -103,7 +103,7 @@ Python vision node (OpenCV + MediaPipe HandLandmarker) -> UDP JSON on `127.0.0.1
 
 **What it does.** Loads the newest run, derives arrival latency (`t_arrival - t_capture`), main-thread wait (`t_update - t_arrival`) and update latency (`t_update - t_capture`), checks data integrity (`rows + sum(gap) == frames spanned by seq`), and reports percentiles, a latency histogram and latency over time, the capture-interval distribution, tracking-loss events, and target vs smoothed position with gaps shaded. The first 30 rows (about 1 s) are excluded from latency statistics as warm-up.
 
-**Results for the first run** *(the same single 15 s recording at `smoothing = 13`, Unity Editor; 276 rows, 246 after warm-up; descriptive, not conclusions)*:
+**Results for the first run** *(the same single ~11 s recording at `smoothing = 13`, Unity Editor; 276 rows, 246 after warm-up; descriptive, not conclusions)*:
 
 | latency (ms) | mean | median | p95 | p99 | max |
 |---|---|---|---|---|---|
@@ -112,18 +112,52 @@ Python vision node (OpenCV + MediaPipe HandLandmarker) -> UDP JSON on `127.0.0.1
 | update (capture to `Update`) | 14.8 | 13 | 27 | 35.1 | 39 |
 
 - Integrity check passes: 276 rows + 52 lost frames = 328 frames spanned, no sender restarts.
-- **The main-thread wait has a heavy tail**: median 2 ms but p95 16 ms, which pushes the p95 of the full update latency to 27 ms against a median of 13 ms. The mean (14.8) describes neither. Probable cause is Unity Editor frame hitches (not confirmed; should be re-checked in a build with a fixed frame rate).
+- **The main-thread wait showed a heavy tail in this run**: median 2 ms but p95 16 ms, which pushed the p95 of the full update latency to 27 ms against a median of 13 ms. *Correction:* this was **not reproduced**. In the six baseline runs (about 30 s each) the main-thread wait p95 is 2 ms and the update-latency p95 is 14-15 ms. It was most likely a transient effect of this short first run (for example Editor activity right after pressing Play), not a property of the pipeline. The cause was never identified, so it should not be cited as a finding.
 - Capture intervals (warm-up excluded): 223 at 32 ms, 20 at 48 ms, one each at 31 and 33 ms; mean 33.3 ms, i.e. 30.0 fps. The ~16 ms grid is reproduced.
 - Tracking loss: one event of 52 frames (about 1.7 s), 15.9% of the frames spanned. This is one event in a short run, not a representative loss rate.
 - **Bottom-of-image loss, second observation.** In this run `target_y` falls steeply to about -0.4 immediately before the gap, as in the earlier run where a 36-frame gap followed a fast downward movement. Two observations in two recordings now point the same way, which supports the `InverseLerp` / camera-position fix, though a controlled test (move the hand slowly down and record where tracking drops) is still needed.
 - The lag introduced by the smoothing is visible as the position curve trailing the target by a fraction of each oscillation. Jitter was **not** measured: it needs a recording with the hand held still.
 
+## 2026-11-29: Baseline runs
+
+**Setup.** Six recordings under the same conditions (Unity Editor, `smoothing = 13`, same lighting and camera position), 30-32 s each: three `still` (hand held as still as possible, for jitter) and three `motion` (steady circles/waving, for latency under movement). Saved as `analysis/data/baseline_<condition>_<n>.csv` (git-ignored). Notebook section 8 loads them all and compares the runs. All six: 30.0 fps, 0 lost frames, no sender restarts.
+
+**Results** *(mean over 3 runs per condition, warm-up excluded; the spread between runs is small, medians differ by about 1 ms)*:
+
+| | still | motion |
+|---|---|---|
+| arrival latency, median / p95 (ms) | 11.3 / 13.3 | 11.0 / 13.3 |
+| update latency, median / p95 (ms) | 12.3 / 14.7 | 12.0 / 14.3 |
+| main-thread wait, p95 (ms) | 2 | 2 |
+| jitter, raw target to smoothed position (RMS step) | 0.011 to 0.004 | 0.285 to 0.270 |
+| jitter reduction | 64 % (60, 64, 68) | 5 % (4, 5, 6) |
+
+- **Latency is stable and the baseline for later comparisons** (the `imshow` experiment, filters): any change needs to exceed about 1 ms to be visible.
+- **Smoothing at `smoothing = 13` removes about 64 % of the jitter of a still hand but only about 5 % when the hand moves.** That is expected, since real motion is not noise; what it costs in lag is not quantified yet.
+- **Jitter metric:** RMS of the frame-to-frame displacement of (x, y), excluding frame pairs across a tracking-loss gap. The standard deviation over a whole run is dominated by slow drift and would hide the effect.
+- **Limitation:** motion speed was not controlled (motion run 3 was faster than the other two), so jitter is only compared across the `still` runs; the latency figures are valid for all runs.
+- **Correction of the first-run tail:** see the notes in the first-run sections above; the heavy main-thread wait was not reproduced.
+
+## 2026-12-01: `imshow` after `sendto` (null result)
+
+**Change.** In `main.py`, `cv2.imshow` moved from before inference to after `sendto` (`waitKey` stays last), so display work is no longer between the capture timestamp and the send. **Prediction made beforehand:** arrival latency drops by 1-3 ms, possibly nothing.
+
+**Measurement.** Three `after_motion` runs (same conditions as the baseline) against the three `baseline_motion` runs; notebook section 9.
+
+| (ms, mean of 3 runs) | before | after |
+|---|---|---|
+| arrival latency, mean | 11.13 | 11.21 |
+| arrival latency, median / p95 | 11 / 13.3 | 11 / 13.7 |
+| update latency, median / p95 | 12.0 / 14.3 | 12.3 / 15.0 |
+
+**Result: no measurable effect.** The differences (0.1-0.7 ms) are at or below the 1 ms timestamp resolution and the between-run spread (std 0.2-0.6 ms), so they are noise in either direction. The change stays because it keeps display work off the send path, but it is not a latency optimisation. The ~11 ms arrival latency must therefore come mostly from inference and the UDP hop; timing `detect_for_video` on its own would confirm it (not done). One `after` run had a single 16-frame tracking loss, which does not affect the latency percentiles.
+
 ## Open questions and next steps
 
 - **Filter comparison (next):** exponential smoothing is in place (`smoothing = 13`, with lag on fast movement). Next, compare it against the One Euro filter (Casiez et al., CHI 2012), which adapts smoothing to speed to trade lag against jitter, and quantify both once instrumentation exists.
 - **Bottom-of-image loss:** remap the usable input range with `Mathf.InverseLerp`, and/or reposition the camera. Now supported by two recordings (see 2026-11-29: Analysis notebook); verify with a controlled slow downward movement and record the `y` value where tracking drops.
-- **Instrumentation (done; measurements to extend):** capture timestamp, sequence number, arrival/update latency, lost-frame counting, per-packet CSV logging and the analysis notebook are in place (see 2026-11-26 to 2026-11-29). Next: repeat runs and report the spread between them; a still-hand recording to quantify jitter; commit one curated sample CSV (`git add -f`) so the notebook can be re-run from a clone. A shared timestamp measures pipeline latency (capture to Unity `Update`) only; camera exposure and display latency need an external method such as slow-motion video.
-- **Latency experiment:** `cv2.imshow` runs before inference and the UDP send; move `imshow`/`waitKey` after `sendto` and compare arrival latency before and after with the notebook.
+- **Instrumentation (done; measurements to extend):** capture timestamp, sequence number, arrival/update latency, lost-frame counting, per-packet CSV logging and the analysis notebook are in place (see 2026-11-26 to 2026-11-29). Repeated runs and a still-hand recording are done (see 2026-11-29: Baseline runs). Next: commit one curated sample CSV (`git add -f`) so the notebook can be re-run from a clone. A shared timestamp measures pipeline latency (capture to Unity `Update`) only; camera exposure and display latency need an external method such as slow-motion video.
+- **Latency breakdown (optional):** the `imshow` experiment (2026-12-01) showed no effect. Time `detect_for_video` separately in `main.py` to confirm that inference dominates the ~11 ms arrival latency.
 - **Capture-time granularity:** check whether the ~16 ms grid in `t_capture` comes from `cap.read()` wake-ups or from the clock, and what it implies for the reported latency.
 - **Interaction:** pinch to grab (thumb-index distance normalised by hand size, with hysteresis), then scaling.
 - **Multimodal:** voice commands combined with gesture.
