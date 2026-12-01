@@ -18,6 +18,7 @@ public class UdpReceiver : MonoBehaviour
     private Vector3 targetPosition;
     [SerializeField] private float minX, maxX, minY, maxY;
     [SerializeField] private float smoothing = 13f;
+    [SerializeField] private bool recordData = true;
 
     private long arrivalLatencySum = 0;
     private long updateLatencySum = 0;
@@ -108,8 +109,11 @@ public class UdpReceiver : MonoBehaviour
         transform.position = Vector3.Lerp(transform.position, targetPosition, alpha);
         if (rowStart != null)
         {
-            sb.AppendLine(FormattableString.Invariant($"{rowStart},{targetPosition.x:F4},{targetPosition.y:F4},{transform.position.x:F4},{transform.position.y:F4},{smoothing}"));
-            rowCount++;
+            if (recordData)
+            {
+                sb.AppendLine(FormattableString.Invariant($"{rowStart},{targetPosition.x:F4},{targetPosition.y:F4},{transform.position.x:F4},{transform.position.y:F4},{smoothing}"));
+                rowCount++;
+            }
         }
     }
 
