@@ -12,22 +12,19 @@ Voice + gesture fusion (the original plan) is now an optional stretch, not a cor
 
 ## Stages
 
-| Stage | Goal | Measurable output | Size |
-|---|---|---|---|
-| 0 | Baseline measurements and an honest README | 3x still and 3x motion runs; README that matches the devlog | S |
-| 1 | Tracking quality | Exponential vs One Euro filter: jitter, lag, trade-off curve | M |
-| 2 | Interaction core | Grab, move, rotate, scale; detection precision/recall | L |
-| 3 | Object to 3D, offline | Photo to `.glb` to Unity, with failure cases | M |
-| 4 | Live reconstruction loop | Capture-to-interactable time (p50/p95) | L |
-| 5 | Metric scale | Size error over 10-20 objects, uncalibrated vs calibrated | M |
-| 6 | Evaluation and write-up | Small user study, README GIF, short report | L |
-| parallel | Open-source contributions | 1-2 real contributions | ongoing |
+| Stage | Goal | Measurable output | Size | Status |
+|---|---|---|---|---|
+| 0 | Baseline measurements and an honest README | 3x still and 3x motion runs; README that matches the devlog | S | done |
+| 1 | Tracking quality | Exponential vs One Euro filter: jitter, lag, trade-off curve | M | in progress |
+| 2 | Interaction core | Grab, move, rotate, scale; detection precision/recall | L | |
+| 3 | Object to 3D, offline | Photo to `.glb` to Unity, with failure cases | M | |
+| 4 | Live reconstruction loop | Capture-to-interactable time (p50/p95) | L | |
+| 5 | Metric scale | Size error over 10-20 objects, uncalibrated vs calibrated | M | |
+| 6 | Evaluation and write-up | Small user study, README GIF, short report | L | |
+| parallel | Open-source contributions | 1-2 real contributions | ongoing | |
 
-### Stage 0: baseline and README
-- Record, under the same conditions (Editor, `smoothing = 13`, same lighting and hand position): a **still-hand** run and a **motion** run, three times each (~30 s). Rename each CSV to say what it is (e.g. `baseline_still_1.csv`).
-- Extend the notebook to load several runs and compare them (spread between runs, not a single run).
-- Experiment: move `cv2.imshow`/`waitKey` after `sendto` in `main.py`, repeat the six recordings, compare arrival latency before and after.
-- README: Unity 6, Python version, model download, run from `spatial-interface/`, measured latency table; drop "near-zero latency" and the Kalman remark. Re-save `spatial-interface/requirements.txt` as UTF-8 (currently UTF-16).
+### Stage 0: baseline and README (done)
+- Six baseline recordings (3 still, 3 motion) under the same conditions, a multi-run notebook comparison, and the `imshow`-after-`sendto` experiment (no measurable effect). README rewritten to match the measurements; `requirements.txt` is UTF-8. Results are in `devlog.md`.
 
 ### Stage 1: tracking quality
 - The CSV stores the raw `target`, so recorded runs can be **replayed through different filters offline in the notebook** without re-recording.

@@ -28,10 +28,11 @@ All numbers come from six recordings of about 30 s each (three with a still hand
 |---|---|---|
 | Arrival latency, median / p95 | 11.3 / 13.3 ms | 11.0 / 13.3 ms |
 | Update latency, median / p95 | 12.3 / 14.7 ms | 12.0 / 14.3 ms |
+| Jitter, raw target to smoothed (Unity world units) | 0.011 to 0.004 | 0.285 to 0.270 |
 | Jitter reduction by the smoothing | **64 %** (60 / 64 / 68) | 5 % (4 / 5 / 6) |
 
 - **Arrival latency** is capture timestamp to the moment the packet is received in Unity. **Update latency** is capture timestamp to the `Update()` call that uses it. The handoff between the two is about 2 ms (p95).
-- **Jitter** is the RMS of the frame-to-frame displacement of the position. The smoothing removes most of the jitter of a still hand but almost none while the hand moves, which is expected, since real motion is not noise. What it costs in lag has not been quantified yet.
+- **Jitter** is the RMS of the frame-to-frame displacement of the position, in Unity world units (the scene maps the image to about 14 x 8 units, so 0.011 is roughly 0.1 % of the width per frame). The smoothing removes most of the jitter of a still hand but almost none while the hand moves, which is expected, since real motion is not noise. What it costs in lag has not been quantified yet.
 - **Moving a display call out of the send path made no measurable difference.** Moving `cv2.imshow` after `sendto` changed latency by 0.1-0.7 ms, which is within the 1 ms timestamp resolution and the spread between runs ([devlog, 2026-12-01](docs/devlog.md)).
 
 ## Limitations

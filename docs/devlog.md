@@ -1,6 +1,6 @@
 # Development log
 
-Short, dated notes on decisions, problems and findings. Observations marked *(qualitative)* are impressions, not measurements; measured results will go in `analysis/` once instrumentation exists.
+Short, dated notes on decisions, problems and findings. Observations marked *(qualitative)* are impressions, not measurements; measured results are in `analysis/` and summarised below from 2026-11-26 onward.
 
 ## Architecture (as built)
 
@@ -52,7 +52,7 @@ Python vision node (OpenCV + MediaPipe HandLandmarker) -> UDP JSON on `127.0.0.1
 - Implementation: `ProcessData` now only updates a stored `targetPosition`; `Update()` moves the Cube toward it on **every rendered frame** with `alpha = 1 - exp(-smoothing * Time.deltaTime)`, which keeps the feel independent of frame rate. The first version applied the `Lerp` inside the "new packet arrived" branch, so the Cube only stepped ~30 times per second and froze between packets; moving it outside the branch fixed that.
 - Pitfalls hit: (1) the target must be initialised to the Cube's own position in `Start()`, otherwise the Cube drifts toward the origin; (2) a field default written in code does not change a value already stored on an existing component, so `smoothing` stayed at 0 (the Cube never moved) until it was set in the Inspector; (3) assigning the value in `Start()` overrides the Inspector and makes tuning impossible; (4) values changed in Play mode are discarded on Stop.
 - Tuning *(qualitative)*: lower `smoothing` values gave less jitter; `13` was chosen as the best subjective balance.
-- Observed trade-off *(qualitative)*: at `13` there is **noticeable lag when the hand moves fast**. This is the expected cost of a fixed-strength filter: the same smoothing is applied whether the hand is still or fast, so it cannot remove jitter at rest without also delaying fast motion. This motivates comparing against the One Euro filter, which adapts its smoothing to hand speed. The `smoothing` value is a single tunable parameter, so it can be swept and measured once instrumentation exists.
+- Observed trade-off *(qualitative)*: at `13` there is **noticeable lag when the hand moves fast**. This is the expected cost of a fixed-strength filter: the same smoothing is applied whether the hand is still or fast, so it cannot remove jitter at rest without also delaying fast motion. This motivates comparing against the One Euro filter, which adapts its smoothing to hand speed. The `smoothing` value is a single tunable parameter, so it can be swept and measured (instrumentation now exists; the sweep is planned for the filter comparison).
 
 ## 2026-11-26 to 2026-11-28: Instrumentation (capture timestamp, sequence number, latency, loss)
 
@@ -87,7 +87,7 @@ Python vision node (OpenCV + MediaPipe HandLandmarker) -> UDP JSON on `127.0.0.1
 - Rows go into an in-memory `StringBuilder` and are written once in `OnDestroy`; writing to disk inside `Update` could stall a frame and distort the measurement. The cost is that a crash loses the run.
 - Numbers are formatted with `FormattableString.Invariant` so the decimal separator is always a dot, regardless of the machine's locale (the CSV uses commas as separators).
 - No file is written if no packets arrived (a counter of data rows, not counting the header). The file lives outside `Assets/` so Unity does not import it.
-- Raw runs are git-ignored (`analysis/data/*.csv`); curated sample runs can be force-added later.
+- Raw runs are git-ignored (`analysis/data/*.csv`); the named runs used in the analysis were later un-ignored and committed (see 2026-11-29: Baseline runs).
 
 **Bugs found along the way** (all in the first versions of the logger): the row was appended before `ProcessData`, so it was built from a null string after `receivedData` had been cleared, which threw on every packet and stopped the Cube; the row was appended every rendered frame instead of every packet (~10x too many rows, mostly duplicates); `gap` was computed a second time with an off-by-one and wrong at the first packet and after a restart; the header was counted as a data row, so a header-only file was written when no sender was running.
 
@@ -99,7 +99,7 @@ Python vision node (OpenCV + MediaPipe HandLandmarker) -> UDP JSON on `127.0.0.1
 
 ## 2026-11-29: Analysis notebook
 
-**Setup.** `analysis/` has its own virtual environment (kept separate from the vision venv so the notebook can be run without installing MediaPipe/OpenCV), `requirements.txt` with pinned `pandas`, `matplotlib` and `jupyter`, and `analysis.ipynb`, committed with its outputs embedded so the plots render on GitHub. The raw CSVs are git-ignored, so a fresh clone cannot re-run it until a curated sample run is committed (to do).
+**Setup.** `analysis/` has its own virtual environment (kept separate from the vision venv so the notebook can be run without installing MediaPipe/OpenCV), `requirements.txt` with pinned `pandas`, `matplotlib` and `jupyter`, and `analysis.ipynb`, committed with its outputs embedded so the plots render on GitHub. New raw CSVs are git-ignored; the nine named runs it analyses (`baseline_*`, `after_*`) and the first example run are un-ignored and committed, so the notebook runs from a fresh clone (verified).
 
 **What it does.** Loads the newest run, derives arrival latency (`t_arrival - t_capture`), main-thread wait (`t_update - t_arrival`) and update latency (`t_update - t_capture`), checks data integrity (`rows + sum(gap) == frames spanned by seq`), and reports percentiles, a latency histogram and latency over time, the capture-interval distribution, tracking-loss events, and target vs smoothed position with gaps shaded. The first 30 rows (about 1 s) are excluded from latency statistics as warm-up.
 
@@ -152,17 +152,17 @@ Python vision node (OpenCV + MediaPipe HandLandmarker) -> UDP JSON on `127.0.0.1
 
 **Result: no measurable effect.** The differences (0.1-0.7 ms) are at or below the 1 ms timestamp resolution and the between-run spread (std 0.2-0.6 ms), so they are noise in either direction. The change stays because it keeps display work off the send path, but it is not a latency optimisation. The ~11 ms arrival latency must therefore come mostly from inference and the UDP hop; timing `detect_for_video` on its own would confirm it (not done). One `after` run had a single 16-frame tracking loss, which does not affect the latency percentiles.
 
-## 2026-12-02: Hand overlay on the preview
+## 2026-12-01: Hand overlay on the preview
 
 The preview window now draws the detected hand so the user can see that tracking works: a skeleton from MediaPipe's `HandLandmarksConnections.HAND_CONNECTIONS`, a dot per landmark, the index fingertip (landmark 8, the point sent to Unity) larger and yellow, and a red "No hand detected" when nothing is found. Landmarks are normalised (0-1), so they are converted to pixels with the frame width and height; the overlay is drawn on the mirrored frame, matching the coordinates the detector saw. Drawing happens after `sendto` and on `frame`, not on the RGB copy given to the detector, so it affects neither detection nor the measured latency (by construction; not re-measured).
 
 ## Open questions and next steps
 
-- **Filter comparison (next):** exponential smoothing is in place (`smoothing = 13`, with lag on fast movement). Next, compare it against the One Euro filter (Casiez et al., CHI 2012), which adapts smoothing to speed to trade lag against jitter, and quantify both once instrumentation exists.
+- **Filter comparison (next):** exponential smoothing is in place (`smoothing = 13`, with lag on fast movement). Next, compare it against the One Euro filter (Casiez et al., CHI 2012), which adapts smoothing to speed to trade lag against jitter. Plan: replay the recorded raw targets through both filters offline in the notebook (after checking the replay reproduces the recorded smoothed position), and compare jitter on the still runs against lag on the motion runs while sweeping each filter's parameters.
 - **Bottom-of-image loss:** remap the usable input range with `Mathf.InverseLerp`, and/or reposition the camera. Now supported by two recordings (see 2026-11-29: Analysis notebook); verify with a controlled slow downward movement and record the `y` value where tracking drops.
-- **Instrumentation (done; measurements to extend):** capture timestamp, sequence number, arrival/update latency, lost-frame counting, per-packet CSV logging and the analysis notebook are in place (see 2026-11-26 to 2026-11-29). Repeated runs and a still-hand recording are done (see 2026-11-29: Baseline runs). Next: commit one curated sample CSV (`git add -f`) so the notebook can be re-run from a clone. A shared timestamp measures pipeline latency (capture to Unity `Update`) only; camera exposure and display latency need an external method such as slow-motion video.
+- **Instrumentation (done; measurements to extend):** capture timestamp, sequence number, arrival/update latency, lost-frame counting, per-packet CSV logging and the analysis notebook are in place (see 2026-11-26 to 2026-11-29). Repeated runs and a still-hand recording are done (see 2026-11-29: Baseline runs). The named runs are committed, so the notebook re-runs from a clone. A shared timestamp measures pipeline latency (capture to Unity `Update`) only; camera exposure and display latency need an external method such as slow-motion video.
 - **Latency breakdown (optional):** the `imshow` experiment (2026-12-01) showed no effect. Time `detect_for_video` separately in `main.py` to confirm that inference dominates the ~11 ms arrival latency.
 - **Capture-time granularity:** check whether the ~16 ms grid in `t_capture` comes from `cap.read()` wake-ups or from the clock, and what it implies for the reported latency.
 - **Interaction:** pinch to grab (thumb-index distance normalised by hand size, with hysteresis), then scaling.
-- **Multimodal:** voice commands combined with gesture.
+- **Voice (optional stretch):** voice commands combined with gesture; not a core stage (see `roadmap.md`).
 - **Housekeeping:** `.gitattributes` for line endings; README architecture diagram and demo GIF.
