@@ -171,7 +171,7 @@ public class UdpReceiver : MonoBehaviour
             try
             {
                 Directory.CreateDirectory(folder);
-                string path = Path.Combine(folder, $"hand_data_{DateTime.Now:yyyyMMdd_HHmmss}_s13.csv");
+                string path = Path.Combine(folder, $"hand_data_{DateTime.Now:yyyyMMdd_HHmmss}_{smoothing}.csv");
                 File.WriteAllText(path, sb.ToString());
                 Debug.Log($"Data saved to {path}");
             }
