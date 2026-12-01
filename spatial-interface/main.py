@@ -5,6 +5,8 @@ import mediapipe as mp
 import socket
 import json
 
+HAND_CONNECTIONS = mp.tasks.vision.HandLandmarksConnections.HAND_CONNECTIONS
+
 sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 
 BaseOptions = mp.tasks.BaseOptions
@@ -18,6 +20,29 @@ options = HandLandmarkerOptions(
     num_hands=1
 )
 detector = HandLandmarker.create_from_options(options)
+
+
+def draw_hand(frame, hand_landmarks):
+    height, width = frame.shape[:2]
+
+    points = []
+    for landmark in hand_landmarks:
+        x = int(landmark.x * width)
+        y = int(landmark.y * height)
+        points.append((x, y))
+
+    for connection in HAND_CONNECTIONS:
+        start = points[connection.start]
+        end = points[connection.end]
+        cv2.line(frame, start, end, (255, 255, 255), 2)
+
+    for i, point in enumerate(points):
+        if i == 8:
+            # the tracked point: bigger and a different colour
+            cv2.circle(frame, point, 5, (0, 255, 255), -1)
+        else:
+            # all the other points
+            cv2.circle(frame, point, 2, (0, 255, 0), -1)
 
 
 def main():
@@ -54,6 +79,9 @@ def main():
             pulso = results.hand_landmarks[0][0]
             mensagem = json.dumps({"x": ponta_indicador.x, "y": ponta_indicador.y, "z": ponta_indicador.z, "t": t, "seq": seq})
             sock.sendto(mensagem.encode(), ("127.0.0.1", 5052))
+            draw_hand(frame, results.hand_landmarks[0])
+        else:
+            cv2.putText(frame, "No hand detected", (50, 50), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 0, 255), 2)
 
         # Display the resulting frame
         cv2.imshow('Video Stream', frame)
