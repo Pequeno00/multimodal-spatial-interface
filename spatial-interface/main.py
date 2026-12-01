@@ -56,6 +56,9 @@ def main():
     t = 0
     seq = 0
 
+    cv2.namedWindow('Video Stream', cv2.WINDOW_NORMAL)
+    cv2.setWindowProperty('Video Stream', cv2.WND_PROP_TOPMOST, 1)
+
     while True:
         # Capture frame-by-frame
         ret, frame = cap.read()
