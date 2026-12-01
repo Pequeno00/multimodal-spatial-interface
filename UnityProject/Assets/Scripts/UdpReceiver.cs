@@ -16,6 +16,8 @@ public class UdpReceiver : MonoBehaviour
     private int port = 5052;
     private volatile bool isRunning;
     private Vector3 targetPosition;
+    private Vector3 rawTarget;
+
     [SerializeField] private float minX, maxX, minY, maxY;
     [SerializeField] private float smoothing = 13f;
     [SerializeField] private bool recordData = true;
@@ -41,15 +43,32 @@ public class UdpReceiver : MonoBehaviour
         public int seq;
     }
 
+    [SerializeField] private FilterMode filterMode = FilterMode.Exponential;
+    [SerializeField] private float minCutoff = 1.0f;
+    [SerializeField] private float beta = 0.0f;
+    [SerializeField] private float dCutoff = 1.0f;
+
+    private OneEuroFilter filterX;
+    private OneEuroFilter filterY;
+
+    public enum FilterMode
+    {
+        Exponential,
+        OneEuro
+    }
+
     void Start()
     {
         sb.AppendLine("seq,gap,t_capture,t_arrival,t_update,target_x,target_y,pos_x,pos_y,smoothing");
         isRunning = true;
         udpClient = new UdpClient(port);
         targetPosition = transform.position;
+        rawTarget = targetPosition;
         receiveThread = new Thread(ReceiveLoop);
         receiveThread.IsBackground = true;
         receiveThread.Start();
+        filterX = new OneEuroFilter(minCutoff, beta, dCutoff);
+        filterY = new OneEuroFilter(minCutoff, beta, dCutoff);
     }
 
     private void ReceiveLoop()
@@ -111,7 +130,7 @@ public class UdpReceiver : MonoBehaviour
         {
             if (recordData)
             {
-                sb.AppendLine(FormattableString.Invariant($"{rowStart},{targetPosition.x:F4},{targetPosition.y:F4},{transform.position.x:F4},{transform.position.y:F4},{smoothing}"));
+                sb.AppendLine(FormattableString.Invariant($"{rowStart},{rawTarget.x:F4},{rawTarget.y:F4},{transform.position.x:F4},{transform.position.y:F4},{smoothing}"));
                 rowCount++;
             }
         }
@@ -124,7 +143,8 @@ public class UdpReceiver : MonoBehaviour
             long updateTimeMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             int gap = 0;
             HandData handData = JsonUtility.FromJson<HandData>(data);
-            targetPosition = new Vector3(Mathf.Lerp(minX, maxX, handData.x), Mathf.Lerp(minY, maxY, 1 - handData.y), targetPosition.z);
+            rawTarget = new Vector3(Mathf.Lerp(minX, maxX, handData.x), Mathf.Lerp(minY, maxY, 1 - handData.y), rawTarget.z);
+            targetPosition = rawTarget;
 
             if (previousSeq != -1 && handData.seq > previousSeq + 1)
             {
