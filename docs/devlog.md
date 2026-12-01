@@ -156,6 +156,18 @@ Python vision node (OpenCV + MediaPipe HandLandmarker) -> UDP JSON on `127.0.0.1
 
 The preview window now draws the detected hand so the user can see that tracking works: a skeleton from MediaPipe's `HandLandmarksConnections.HAND_CONNECTIONS`, a dot per landmark, the index fingertip (landmark 8, the point sent to Unity) larger and yellow, and a red "No hand detected" when nothing is found. Landmarks are normalised (0-1), so they are converted to pixels with the frame width and height; the overlay is drawn on the mirrored frame, matching the coordinates the detector saw. Drawing happens after `sendto` and on `frame`, not on the RGB copy given to the detector, so it affects neither detection nor the measured latency (by construction; not re-measured).
 
+## 2026-12-01: Filter comparison, offline (notebook section 10)
+
+**Method.** The recorded raw `target` is replayed through exponential smoothing and the One Euro filter (per packet, x and y independently) and scored on **jitter** (RMS step on the three still runs) and **lag** (delay that best aligns the filtered output with the raw target on the three motion runs). Before trusting the replay, a held-input exponential model of the deployed filter was checked against the logged `pos`: residual about 3 % of the position-to-target distance.
+
+**Results** *(three runs per condition; offline; descriptive)*:
+- **The deployed filter lags about 89 ms on the motion runs** (measured on the logged position), against 58 ms for a plain per-packet exponential at the same `smoothing = 13`. The extra ~30 ms is about one packet interval: Unity holds each target for a packet, so the Cube follows the previous packet.
+- **At equal lag, One Euro has much less jitter:** `min_cutoff = 0.3`, `beta = 0.4` gives 14 % of the raw still-hand jitter against 38 % for the exponential, at a lag of about 50 ms vs 58 ms (replay).
+- **At equal still-hand jitter, One Euro has far less lag** (1-7 ms in the sweep), but the best settings sit at the edge of the parameter grid and stop filtering while the hand moves (motion roughness 119 % of raw), which the two metrics do not penalise. The lag-optimal setting is therefore not simply the best one. A "motion roughness" proxy was added but barely separates the filters, so it is only a warning. Choosing parameters needs end-to-end evidence (a tracing/pointing task, slow deliberate movements).
+- Held-out check on the two `after_motion` runs without lost frames: lag 45 ms (exponential) vs 31 ms and 1.5 ms (two One Euro settings), consistent with the development runs.
+
+**Limitations.** Replay is per packet whereas Unity also holds targets; jitter includes hand tremor; no held-out still recordings exist yet. Next: implement One Euro in Unity, record new still and slow-motion runs with it, and compare end to end.
+
 ## Open questions and next steps
 
 - **Filter comparison (next):** exponential smoothing is in place (`smoothing = 13`, with lag on fast movement). Next, compare it against the One Euro filter (Casiez et al., CHI 2012), which adapts smoothing to speed to trade lag against jitter. Plan: replay the recorded raw targets through both filters offline in the notebook (after checking the replay reproduces the recorded smoothed position), and compare jitter on the still runs against lag on the motion runs while sweeping each filter's parameters.
