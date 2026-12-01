@@ -41,9 +41,7 @@ def main():
         t = int(time.time()*1000)
         seq = seq + 1
 
-        # Display the resulting frame
         frame = cv2.flip(frame, 1)
-        cv2.imshow('Video Stream', frame)
 
         imagem_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
 
@@ -56,6 +54,9 @@ def main():
             pulso = results.hand_landmarks[0][0]
             mensagem = json.dumps({"x": ponta_indicador.x, "y": ponta_indicador.y, "z": ponta_indicador.z, "t": t, "seq": seq})
             sock.sendto(mensagem.encode(), ("127.0.0.1", 5052))
+
+        # Display the resulting frame
+        cv2.imshow('Video Stream', frame)
 
         # Break the loop on 'q' key press
         if cv2.waitKey(1) & 0xFF == ord('q'):

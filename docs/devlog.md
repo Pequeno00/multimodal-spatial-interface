@@ -138,12 +138,26 @@ Python vision node (OpenCV + MediaPipe HandLandmarker) -> UDP JSON on `127.0.0.1
 - **Limitation:** motion speed was not controlled (motion run 3 was faster than the other two), so jitter is only compared across the `still` runs; the latency figures are valid for all runs.
 - **Correction of the first-run tail:** see the notes in the first-run sections above; the heavy main-thread wait was not reproduced.
 
+## 2026-12-01: `imshow` after `sendto` (null result)
+
+**Change.** In `main.py`, `cv2.imshow` moved from before inference to after `sendto` (`waitKey` stays last), so display work is no longer between the capture timestamp and the send. **Prediction made beforehand:** arrival latency drops by 1-3 ms, possibly nothing.
+
+**Measurement.** Three `after_motion` runs (same conditions as the baseline) against the three `baseline_motion` runs; notebook section 9.
+
+| (ms, mean of 3 runs) | before | after |
+|---|---|---|
+| arrival latency, mean | 11.13 | 11.21 |
+| arrival latency, median / p95 | 11 / 13.3 | 11 / 13.7 |
+| update latency, median / p95 | 12.0 / 14.3 | 12.3 / 15.0 |
+
+**Result: no measurable effect.** The differences (0.1-0.7 ms) are at or below the 1 ms timestamp resolution and the between-run spread (std 0.2-0.6 ms), so they are noise in either direction. The change stays because it keeps display work off the send path, but it is not a latency optimisation. The ~11 ms arrival latency must therefore come mostly from inference and the UDP hop; timing `detect_for_video` on its own would confirm it (not done). One `after` run had a single 16-frame tracking loss, which does not affect the latency percentiles.
+
 ## Open questions and next steps
 
 - **Filter comparison (next):** exponential smoothing is in place (`smoothing = 13`, with lag on fast movement). Next, compare it against the One Euro filter (Casiez et al., CHI 2012), which adapts smoothing to speed to trade lag against jitter, and quantify both once instrumentation exists.
 - **Bottom-of-image loss:** remap the usable input range with `Mathf.InverseLerp`, and/or reposition the camera. Now supported by two recordings (see 2026-11-29: Analysis notebook); verify with a controlled slow downward movement and record the `y` value where tracking drops.
 - **Instrumentation (done; measurements to extend):** capture timestamp, sequence number, arrival/update latency, lost-frame counting, per-packet CSV logging and the analysis notebook are in place (see 2026-11-26 to 2026-11-29). Repeated runs and a still-hand recording are done (see 2026-11-29: Baseline runs). Next: commit one curated sample CSV (`git add -f`) so the notebook can be re-run from a clone. A shared timestamp measures pipeline latency (capture to Unity `Update`) only; camera exposure and display latency need an external method such as slow-motion video.
-- **Latency experiment:** `cv2.imshow` runs before inference and the UDP send; move `imshow`/`waitKey` after `sendto`, record three ~30 s runs (`after_motion_1..3`) and compare arrival latency against the three `baseline_motion` runs. Prediction to check: a drop of roughly the time `imshow` takes (1-3 ms, possibly nothing).
+- **Latency breakdown (optional):** the `imshow` experiment (2026-12-01) showed no effect. Time `detect_for_video` separately in `main.py` to confirm that inference dominates the ~11 ms arrival latency.
 - **Capture-time granularity:** check whether the ~16 ms grid in `t_capture` comes from `cap.read()` wake-ups or from the clock, and what it implies for the reported latency.
 - **Interaction:** pinch to grab (thumb-index distance normalised by hand size, with hysteresis), then scaling.
 - **Multimodal:** voice commands combined with gesture.
