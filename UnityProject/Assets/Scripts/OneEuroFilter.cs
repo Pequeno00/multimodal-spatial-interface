@@ -35,7 +35,7 @@ public class OneEuroFilter
 
         float rawSpeed = (value - prevRaw) / dt;
         float smoothSpeed = dxHat + Alpha(dt, dCutoff) * (rawSpeed - dxHat);
-        float cutoff = minCutoff + beta * UnityEngine.Mathf.Abs(smoothSpeed);
+        float cutoff = minCutoff + beta * Mathf.Abs(smoothSpeed);
         float filteredValue = prevFiltered + Alpha(dt, cutoff) * (value - prevFiltered);
 
         prevRaw = value;
@@ -47,7 +47,7 @@ public class OneEuroFilter
 
     private float Alpha(float dt, float cutoff)
     {
-        float alpha = 1- Mathf.Exp(-2 * UnityEngine.Mathf.PI * cutoff * dt);
+        float alpha = 1- Mathf.Exp(-2 * Mathf.PI * cutoff * dt);
         return alpha;
     }
 
