@@ -562,6 +562,12 @@ MonoBehaviour:
   minY: -1.13
   maxY: 6.83
   smoothing: 13
+  followSmoothing: 60
+  recordData: 1
+  filterMode: 1
+  minCutoff: 1.2
+  beta: 1.5
+  dCutoff: 1
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0
