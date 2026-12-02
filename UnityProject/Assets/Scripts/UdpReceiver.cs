@@ -20,6 +20,7 @@ public class UdpReceiver : MonoBehaviour
 
     [SerializeField] private float minX, maxX, minY, maxY;
     [SerializeField] private float smoothing = 13f;
+    [SerializeField] private float followSmoothing = 40f;
     [SerializeField] private bool recordData = true;
 
     private long arrivalLatencySum = 0;
@@ -28,6 +29,7 @@ public class UdpReceiver : MonoBehaviour
     private int previousSeq = -1;
     private int lostFrames = 0;
     private const int LogWindow = 30;
+    private long previousCaptureMs = 0;
 
     StringBuilder sb = new StringBuilder();
     private int rowCount = 0;
@@ -59,7 +61,7 @@ public class UdpReceiver : MonoBehaviour
 
     void Start()
     {
-        sb.AppendLine("seq,gap,t_capture,t_arrival,t_update,target_x,target_y,pos_x,pos_y,smoothing");
+        sb.AppendLine("seq,gap,t_capture,t_arrival,t_update,target_x,target_y,pos_x,pos_y,smoothing,filter,min_cutoff,beta,follow_smoothing");
         isRunning = true;
         udpClient = new UdpClient(port);
         targetPosition = transform.position;
@@ -109,6 +111,7 @@ public class UdpReceiver : MonoBehaviour
     private void Update()
     {
         float alpha = 1 - Mathf.Exp(-smoothing * Time.deltaTime);
+        float followAlpha = 1 - Mathf.Exp(-followSmoothing * Time.deltaTime);
         string dataToProcess = null;
         long arrivalTimeMs = 0;
         lock (dataLock)
@@ -125,12 +128,19 @@ public class UdpReceiver : MonoBehaviour
         {
             rowStart = ProcessData(dataToProcess, arrivalTimeMs);
         }
-        transform.position = Vector3.Lerp(transform.position, targetPosition, alpha);
+        if (filterMode == FilterMode.Exponential)
+        {
+            transform.position = Vector3.Lerp(transform.position, targetPosition, alpha);
+        }
+        else if (filterMode == FilterMode.OneEuro)
+        {
+            transform.position = Vector3.Lerp(transform.position, targetPosition, followAlpha);
+        }
         if (rowStart != null)
         {
             if (recordData)
             {
-                sb.AppendLine(FormattableString.Invariant($"{rowStart},{rawTarget.x:F4},{rawTarget.y:F4},{transform.position.x:F4},{transform.position.y:F4},{smoothing}"));
+                sb.AppendLine(FormattableString.Invariant($"{rowStart},{rawTarget.x:F4},{rawTarget.y:F4},{transform.position.x:F4},{transform.position.y:F4},{smoothing},{filterMode},{minCutoff},{beta},{followSmoothing}"));
                 rowCount++;
             }
         }
@@ -144,7 +154,6 @@ public class UdpReceiver : MonoBehaviour
             int gap = 0;
             HandData handData = JsonUtility.FromJson<HandData>(data);
             rawTarget = new Vector3(Mathf.Lerp(minX, maxX, handData.x), Mathf.Lerp(minY, maxY, 1 - handData.y), rawTarget.z);
-            targetPosition = rawTarget;
 
             if (previousSeq != -1 && handData.seq > previousSeq + 1)
             {
@@ -154,8 +163,22 @@ public class UdpReceiver : MonoBehaviour
             else if (handData.seq <= previousSeq)
             {
                 Debug.LogWarning($"Sender reset detected. Previous seq: {previousSeq}, Current seq: {handData.seq}");
+                filterX.Reset();
+                filterY.Reset();
             }
+
+            float dt = (handData.t - previousCaptureMs) / 1000f;
+            if (filterMode == FilterMode.OneEuro)
+            {
+                targetPosition = new Vector3(filterX.Filter(rawTarget.x, dt), filterY.Filter(rawTarget.y, dt), rawTarget.z);
+            }
+            else
+            {
+                targetPosition = rawTarget;
+            }
+
             previousSeq = handData.seq;
+            previousCaptureMs = handData.t;
 
             long arrivalLatencyMs = arrivalTimeMs - handData.t;
             long updateLatencyMs = updateTimeMs - handData.t;
@@ -195,7 +218,17 @@ public class UdpReceiver : MonoBehaviour
             try
             {
                 Directory.CreateDirectory(folder);
-                string path = Path.Combine(folder, $"hand_data_{DateTime.Now:yyyyMMdd_HHmmss}_s{smoothing}.csv");
+                string suffix;
+                if (filterMode == FilterMode.OneEuro)
+                {
+                    suffix = FormattableString.Invariant($"oe_mc{minCutoff}_b{beta}_f{followSmoothing}");
+                }
+                else
+                {
+                    suffix = FormattableString.Invariant($"s{smoothing}");
+                }
+                string fileName = FormattableString.Invariant($"hand_data_{DateTime.Now:yyyyMMdd_HHmmss}_{suffix}.csv");
+                string path = Path.Combine(folder, fileName);
                 File.WriteAllText(path, sb.ToString());
                 Debug.Log($"Data saved to {path}");
             }
