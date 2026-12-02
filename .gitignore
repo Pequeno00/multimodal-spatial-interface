@@ -18,4 +18,5 @@ hand_landmarker.task
 analysis/data/*.csv
 !analysis/data/baseline_*.csv
 !analysis/data/after_*.csv
+!analysis/data/oe_*.csv
 !analysis/data/hand_data_20261129_014733_s13.csv

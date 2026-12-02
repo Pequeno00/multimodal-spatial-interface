@@ -168,6 +168,27 @@ The preview window now draws the detected hand so the user can see that tracking
 
 **Limitations.** Replay is per packet whereas Unity also holds targets; jitter includes hand tremor; no held-out still recordings exist yet. Next: implement One Euro in Unity, record new still and slow-motion runs with it, and compare end to end.
 
+## 2026-12-02: One Euro in Unity (notebook section 11)
+
+**Implementation.** `OneEuroFilter` (own file, same maths as the notebook replay) is applied per packet to x and y in `ProcessData`, with `dt` from the packet capture timestamps and a reset on sender restart. `UdpReceiver` has a filter mode (exponential or One Euro) and Inspector parameters; the CSV records the raw `target` separately from the position shown, plus the filter name and parameters; filenames carry them too. A `recordData` checkbox disables logging for demos.
+
+**Observation (qualitative).** Assigning the filtered value directly made the Cube look *steppier* than the exponential mode: the data arrives at 30 Hz and the exponential mode eases every rendered frame, while the filtered value was held for a whole packet. The fix is a fast ease (`follow_smoothing = 60`) towards the filtered target. With the hand-picked settings `min_cutoff = 1.2`, `beta = 1.5` the two modes could not be told apart reliably by eye.
+
+**Measurement** *(three still and three motion runs each, Unity Editor; hand-picked parameters, not tuned)*:
+
+| | exponential `smoothing = 13` | One Euro 1.2 / 1.5, follow 60 |
+|---|---|---|
+| lag of the Cube position, moving hand | about 89 ms | about 40 ms |
+| still-hand jitter, relative to raw | 36 % (reduction 64 %) | 16 % (reduction 84 %) |
+| still-hand jitter, absolute (world units) | about 0.004 | about 0.003 |
+| update latency p50 / p95 | 12 / 14-15 ms | 12 / 15 ms |
+| motion roughness vs raw | 103 % | 97 % (runs 88 / 80 / 122 %: no conclusion) |
+
+- The C# filter reproduces the Python replay: residual 2-3 % (still) and about 8 % (motion) after accounting for one rendered frame (fitted at 2.5-3 ms).
+- **Speed matching.** The first set of One Euro motion runs was faster than the baseline (RMS step 0.43-0.50 vs 0.26-0.33). The One Euro lag depends on speed (the exponential's does not), so those runs favoured One Euro; they were discarded and re-recorded with `analysis/motion_check.py`, which reports RMS step, ranges and circle rate against the baseline band. The accepted runs have RMS step 0.23-0.24, slightly slower than the baseline, which errs against One Euro. The lag result held (about 40 ms vs 89 ms).
+- **Remaining limits:** the raw still-hand jitter was about twice as high in the One Euro session (0.022 vs 0.011); motion matched in speed, not in pattern (circle size differed); parameters were picked by hand, not tuned; one operating point; Editor only.
+- **Next:** choose the parameters on data separate from the data used to test them (and compare a few settings end to end); then pinch-to-grab (stage 2).
+
 ## Open questions and next steps
 
 - **Filter comparison (next):** exponential smoothing is in place (`smoothing = 13`, with lag on fast movement). Next, compare it against the One Euro filter (Casiez et al., CHI 2012), which adapts smoothing to speed to trade lag against jitter. Plan: replay the recorded raw targets through both filters offline in the notebook (after checking the replay reproduces the recorded smoothed position), and compare jitter on the still runs against lag on the motion runs while sweeping each filter's parameters.
