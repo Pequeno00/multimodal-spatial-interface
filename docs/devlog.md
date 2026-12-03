@@ -189,6 +189,22 @@ The preview window now draws the detected hand so the user can see that tracking
 - **Remaining limits:** the raw still-hand jitter was about twice as high in the One Euro session (0.022 vs 0.011); motion matched in speed, not in pattern (circle size differed); parameters were picked by hand, not tuned; one operating point; Editor only.
 - **Next:** choose the parameters on data separate from the data used to test them (and compare a few settings end to end); then pinch-to-grab (stage 2).
 
+## 2026-12-03: Parameter selection with a held-out test (notebook section 12)
+
+**Method.** The raw targets of the two sessions (`baseline_*` and `oe_*`) were used as development and test sets for each other. Rule fixed in advance (rule A): among a grid of One Euro settings, keep those no worse than the deployed exponential (`smoothing = 13`) on still-hand jitter **and** on motion noise (energy above 4 Hz on the motion runs, as % of the raw signal), then take the lowest lag. A second rule (B, exploratory, added after seeing A) only requires motion noise at or below the raw signal.
+
+**Two problems found on the way, both about the measurements**
+- The first motion-noise metric (FFT of the resampled signal) was dominated by spectral leakage from slow drift: an exponential filter at 2 Hz appeared to keep 90 % of the energy above 4 Hz on a still hand, where a first-order low-pass should leave about 30 %. Detrending and windowing fixed it (31 % on still runs, 29 % on white noise).
+- The capture timestamps sit on a 16 ms grid (32/48 ms intervals) while the camera runs at a steady 30.0 fps. A per-packet filter that takes `dt` from those timestamps changes strength from packet to packet and injects noise proportional to the distance between output and input (the exponential then looked like it passed 66-103 % of the motion noise instead of 34 %). Section 12 uses `dt = (change in seq) / 30`. The Unity filter still uses the timestamps; the effect on One Euro was small in the replay (86 % vs 89 % motion noise).
+
+**Results** *(three runs per condition per set; replay; the follow ease of section 11 is not included)*
+- Rule A selects `(min_cutoff, beta) = (1.8, 0.02)` on both sets: almost an exponential filter. On the held-out set it has 8-11 % less still-hand jitter and 8-9 % more lag than the exponential. At equal motion noise, One Euro has no clear advantage over the exponential.
+- Lag and motion noise lie on one trade-off curve that the exponential also sits on. The hand-picked `(1.2, 1.5)` has a replay lag of 7-9 ms (exponential 58-59 ms) and 22-28 % less still-hand jitter, but passes 88-126 % of the raw motion noise (exponential 34-35 %).
+- Rule B is unstable in `beta` (selects 0.8 on one set, 3.0 on the other); `min_cutoff` is stable at 1.5-1.8 Hz.
+- The replay lag of the hand-picked setting (7-9 ms) is far below the 40 ms measured in Unity: about 30 ms comes from the output stage (target held for a packet, then eased with `follow_smoothing = 60`), not from the filter.
+
+**Conclusion.** The One Euro filter's benefit is a different operating point (low lag at the price of noise while moving, and lower still-hand jitter), not a free improvement. `min_cutoff` near 1.5-1.8 Hz is supported by both directions; `beta` is a design choice that these metrics do not settle. The larger remaining lever on lag is the output stage.
+
 ## Open questions and next steps
 
 - **Filter comparison (next):** exponential smoothing is in place (`smoothing = 13`, with lag on fast movement). Next, compare it against the One Euro filter (Casiez et al., CHI 2012), which adapts smoothing to speed to trade lag against jitter. Plan: replay the recorded raw targets through both filters offline in the notebook (after checking the replay reproduces the recorded smoothed position), and compare jitter on the still runs against lag on the motion runs while sweeping each filter's parameters.
