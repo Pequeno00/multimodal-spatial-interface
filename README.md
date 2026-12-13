@@ -4,7 +4,7 @@ A webcam hand-tracking pipeline that moves a 3D object in Unity in real time, bu
 
 ![Webcam preview with the tracked hand next to the Unity Cube following it](docs/media/demo.gif)
 
-*Current version, with the fixed exponential smoothing; the preview (top left) shows the detected hand and the Cube follows the index fingertip.*
+*Recorded with the exponential smoothing (the default is now the One Euro filter, see below); the preview (top left) shows the detected hand and the Cube follows the index fingertip.*
 
 ## What it does
 
@@ -18,7 +18,7 @@ webcam -> Python (OpenCV + MediaPipe HandLandmarker) -> UDP JSON, 127.0.0.1:5052
 
 1. **Vision node (`spatial-interface/main.py`).** Captures frames, runs the MediaPipe HandLandmarker (Tasks API, `VIDEO` running mode, one hand) and sends `{x, y, z, t, seq}` for the index fingertip: normalised image coordinates, capture time (Unix ms) and a frame counter. Nothing is sent for frames without a hand.
 2. **Transport.** One small JSON datagram per frame over UDP on localhost. UDP is used because a late position is worthless; a lost packet is simply replaced by the next one.
-3. **Render node (`UnityProject/Assets/Scripts/UdpReceiver.cs`).** A background thread blocks on the socket and keeps only the latest message under a lock (blocking in `Update()` would freeze the Editor). `Update()` reads it on the main thread, maps it to the scene, filters it (frame-rate-independent exponential smoothing, or a [One Euro filter](https://gery.casiez.net/1euro/), selectable in the Inspector), and moves the Cube. Unity's API is main-thread only, hence the handoff.
+3. **Render node (`UnityProject/Assets/Scripts/UdpReceiver.cs`).** A background thread blocks on the socket and keeps only the latest message under a lock (blocking in `Update()` would freeze the Editor). `Update()` reads it on the main thread, maps it to the scene, filters it (frame-rate-independent exponential smoothing, or a [One Euro filter](https://gery.casiez.net/1euro/), selectable in the Inspector, One Euro by default), and moves the Cube. The One Euro filter takes its time step from the sequence number (30 fps), not from the capture timestamps, which sit on a 16 ms grid. Unity's API is main-thread only, hence the handoff.
 
 Design notes and the reasoning behind each step are in [`docs/devlog.md`](docs/devlog.md).
 
