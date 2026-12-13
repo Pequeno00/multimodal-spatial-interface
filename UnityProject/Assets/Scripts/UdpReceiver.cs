@@ -49,6 +49,7 @@ public class UdpReceiver : MonoBehaviour
     [SerializeField] private float minCutoff = 1.0f;
     [SerializeField] private float beta = 0.0f;
     [SerializeField] private float dCutoff = 1.0f;
+    [SerializeField] private float yLimit = 1.0f;
 
     private OneEuroFilter filterX;
     private OneEuroFilter filterY;
@@ -61,7 +62,7 @@ public class UdpReceiver : MonoBehaviour
 
     void Start()
     {
-        sb.AppendLine("seq,gap,t_capture,t_arrival,t_update,target_x,target_y,pos_x,pos_y,smoothing,filter,min_cutoff,beta,follow_smoothing");
+        sb.AppendLine("seq,gap,t_capture,t_arrival,t_update,target_x,target_y,pos_x,pos_y,smoothing,filter,min_cutoff,beta,follow_smoothing,y_limit");
         isRunning = true;
         udpClient = new UdpClient(port);
         targetPosition = transform.position;
@@ -140,7 +141,7 @@ public class UdpReceiver : MonoBehaviour
         {
             if (recordData)
             {
-                sb.AppendLine(FormattableString.Invariant($"{rowStart},{rawTarget.x:F4},{rawTarget.y:F4},{transform.position.x:F4},{transform.position.y:F4},{smoothing},{filterMode},{minCutoff},{beta},{followSmoothing}"));
+                sb.AppendLine(FormattableString.Invariant($"{rowStart},{rawTarget.x:F4},{rawTarget.y:F4},{transform.position.x:F4},{transform.position.y:F4},{smoothing},{filterMode},{minCutoff},{beta},{followSmoothing},{yLimit}"));
                 rowCount++;
             }
         }
@@ -153,7 +154,7 @@ public class UdpReceiver : MonoBehaviour
             long updateTimeMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             int gap = 0;
             HandData handData = JsonUtility.FromJson<HandData>(data);
-            rawTarget = new Vector3(Mathf.Lerp(minX, maxX, handData.x), Mathf.Lerp(minY, maxY, 1 - handData.y), rawTarget.z);
+            rawTarget = new Vector3(Mathf.Lerp(minX, maxX, handData.x), Mathf.Lerp(minY, maxY, 1 - Mathf.InverseLerp(0, yLimit, handData.y)), rawTarget.z);
 
             if (previousSeq != -1 && handData.seq > previousSeq + 1)
             {
