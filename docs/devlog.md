@@ -189,10 +189,42 @@ The preview window now draws the detected hand so the user can see that tracking
 - **Remaining limits:** the raw still-hand jitter was about twice as high in the One Euro session (0.022 vs 0.011); motion matched in speed, not in pattern (circle size differed); parameters were picked by hand, not tuned; one operating point; Editor only.
 - **Next:** choose the parameters on data separate from the data used to test them (and compare a few settings end to end); then pinch-to-grab (stage 2).
 
+## 2026-12-03: Parameter selection with a held-out test (notebook section 12)
+
+**Method.** The raw targets of the two sessions (`baseline_*` and `oe_*`) were used as development and test sets for each other. Rule fixed in advance (rule A): among a grid of One Euro settings, keep those no worse than the deployed exponential (`smoothing = 13`) on still-hand jitter **and** on motion noise (energy above 4 Hz on the motion runs, as % of the raw signal), then take the lowest lag. A second rule (B, exploratory, added after seeing A) only requires motion noise at or below the raw signal.
+
+**Two problems found on the way, both about the measurements**
+- The first motion-noise metric (FFT of the resampled signal) was dominated by spectral leakage from slow drift: an exponential filter at 2 Hz appeared to keep 90 % of the energy above 4 Hz on a still hand, where a first-order low-pass should leave about 30 %. Detrending and windowing fixed it (31 % on still runs, 29 % on white noise).
+- The capture timestamps sit on a 16 ms grid (32/48 ms intervals) while the camera runs at a steady 30.0 fps. A per-packet filter that takes `dt` from those timestamps changes strength from packet to packet and injects noise proportional to the distance between output and input (the exponential then looked like it passed 66-103 % of the motion noise instead of 34 %). Section 12 uses `dt = (change in seq) / 30`. The Unity filter still uses the timestamps; the effect on One Euro was small in the replay (86 % vs 89 % motion noise).
+
+**Results** *(three runs per condition per set; replay; the follow ease of section 11 is not included)*
+- Rule A selects `(min_cutoff, beta) = (1.8, 0.02)` on both sets: almost an exponential filter. On the held-out set it has 8-11 % less still-hand jitter and 8-9 % more lag than the exponential. At equal motion noise, One Euro has no clear advantage over the exponential.
+- Lag and motion noise lie on one trade-off curve that the exponential also sits on. The hand-picked `(1.2, 1.5)` has a replay lag of 7-9 ms (exponential 58-59 ms) and 22-28 % less still-hand jitter, but passes 88-126 % of the raw motion noise (exponential 34-35 %).
+- Rule B is unstable in `beta` (selects 0.8 on one set, 3.0 on the other); `min_cutoff` is stable at 1.5-1.8 Hz.
+- The replay lag of the hand-picked setting (7-9 ms) is far below the 40 ms measured in Unity: about 30 ms comes from the output stage (target held for a packet, then eased with `follow_smoothing = 60`), not from the filter.
+
+**Conclusion.** The One Euro filter's benefit is a different operating point (low lag at the price of noise while moving, and lower still-hand jitter), not a free improvement. `min_cutoff` near 1.5-1.8 Hz is supported by both directions; `beta` is a design choice that these metrics do not settle. The larger remaining lever on lag is the output stage.
+
+## 2026-12-13: Tracking loss at the image edges (notebook section 13)
+
+**Method.** Three controlled runs with the same camera position: the fingertip moved down slowly until the overlay said "No hand detected" (`bottom_slow_1`), down in a fast swipe (`bottom_fast_1`), and slowly up as a control (`top_slow_1`). A loss is a jump in `seq`; the fingertip's image position is recovered from the logged raw target (`analysis/loss_check.py`). Eight losses (10+ frames) in each run: seven show up as a jump in `seq`, the eighth is at the end of the recording (Unity stopped with the hand out of view) and is taken from the last packet, marked as inferred in the notebook.
+
+**Results**
+- **Slow, bottom:** all 8 losses with the fingertip at 93-97 % of the image height (median 94 %), at about zero speed. The hand reappears at a median of 90 %.
+- **Fast, bottom:** the hand is lost at 65-88 % (median 76 %) at 1.8-3.2 image heights per second. The loss point depends on speed; a remap cannot fix this part.
+- **Slow, top:** all 8 losses with the fingertip at or beyond the top edge. The tracker kept the hand for up to 13 frames (0.43 s) with the fingertip outside the image. Plus 16 short losses (1-4 frames), all within 4 % of the top edge (flicker). The bottom is therefore special; a plausible, untested reason is that moving down pushes the palm and wrist out of the image before the fingertip.
+- **Usable-range limit:** an upper `y` limit of 0.90-0.92 would be reached before every slow loss (8 of 8) and before none of the fast ones (0 of 8 at 0.90 and 0.92). Chosen on the same data it is judged on, from one session.
+
+**Two things to remember when reading recordings**
+- Unity maps positions with `Mathf.Lerp`, which clamps: a logged `y = 0.000` means "at or beyond the top edge", not exactly 0.
+- Single packets with 3 or more lost frames on both sides (3 in the top run) are stray detections (they appear at the bottom of the image in the middle of a loss at the top) and are dropped in the analysis.
+
+**Next.** Remap the vertical range with `Mathf.InverseLerp` and an upper limit of about 0.92 (to be written by Pedro), then re-record a slow downward run to check that the Cube reaches the bottom of its range before the hand is lost. Fast-movement loss is documented as a tracker limit.
+
 ## Open questions and next steps
 
 - **Filter comparison (next):** exponential smoothing is in place (`smoothing = 13`, with lag on fast movement). Next, compare it against the One Euro filter (Casiez et al., CHI 2012), which adapts smoothing to speed to trade lag against jitter. Plan: replay the recorded raw targets through both filters offline in the notebook (after checking the replay reproduces the recorded smoothed position), and compare jitter on the still runs against lag on the motion runs while sweeping each filter's parameters.
-- **Bottom-of-image loss:** remap the usable input range with `Mathf.InverseLerp`, and/or reposition the camera. Now supported by two recordings (see 2026-11-29: Analysis notebook); verify with a controlled slow downward movement and record the `y` value where tracking drops.
+- **Bottom-of-image loss:** measured (see 2026-12-13). Next: remap the vertical range with `Mathf.InverseLerp` (upper limit about 0.92) and re-record a slow downward run to confirm; fast-movement loss stays a documented tracker limit.
 - **Instrumentation (done; measurements to extend):** capture timestamp, sequence number, arrival/update latency, lost-frame counting, per-packet CSV logging and the analysis notebook are in place (see 2026-11-26 to 2026-11-29). Repeated runs and a still-hand recording are done (see 2026-11-29: Baseline runs). The named runs are committed, so the notebook re-runs from a clone. A shared timestamp measures pipeline latency (capture to Unity `Update`) only; camera exposure and display latency need an external method such as slow-motion video.
 - **Latency breakdown (optional):** the `imshow` experiment (2026-12-01) showed no effect. Time `detect_for_video` separately in `main.py` to confirm that inference dominates the ~11 ms arrival latency.
 - **Capture-time granularity:** check whether the ~16 ms grid in `t_capture` comes from `cap.read()` wake-ups or from the clock, and what it implies for the reported latency.

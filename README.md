@@ -18,13 +18,17 @@ webcam -> Python (OpenCV + MediaPipe HandLandmarker) -> UDP JSON, 127.0.0.1:5052
 
 1. **Vision node (`spatial-interface/main.py`).** Captures frames, runs the MediaPipe HandLandmarker (Tasks API, `VIDEO` running mode, one hand) and sends `{x, y, z, t, seq}` for the index fingertip: normalised image coordinates, capture time (Unix ms) and a frame counter. Nothing is sent for frames without a hand.
 2. **Transport.** One small JSON datagram per frame over UDP on localhost. UDP is used because a late position is worthless; a lost packet is simply replaced by the next one.
-3. **Render node (`UnityProject/Assets/Scripts/UdpReceiver.cs`).** A background thread blocks on the socket and keeps only the latest message under a lock (blocking in `Update()` would freeze the Editor). `Update()` reads it on the main thread, maps it to the scene, applies frame-rate-independent exponential smoothing, and moves the Cube. Unity's API is main-thread only, hence the handoff.
+3. **Render node (`UnityProject/Assets/Scripts/UdpReceiver.cs`).** A background thread blocks on the socket and keeps only the latest message under a lock (blocking in `Update()` would freeze the Editor). `Update()` reads it on the main thread, maps it to the scene, filters it (frame-rate-independent exponential smoothing, or a [One Euro filter](https://gery.casiez.net/1euro/), selectable in the Inspector), and moves the Cube. Unity's API is main-thread only, hence the handoff.
 
 Design notes and the reasoning behind each step are in [`docs/devlog.md`](docs/devlog.md).
 
 ## Measured results
 
-All numbers come from six recordings of about 30 s each (three with a still hand, three with the hand moving in circles), Unity Editor, `smoothing = 13`, one webcam at 30 fps, 0 lost frames in all six. Median and p95 are given because the mean hides the spread. Full analysis: [`analysis/analysis.ipynb`](analysis/analysis.ipynb).
+All numbers come from recordings made in the Unity Editor with one webcam at 30 fps; each recording is a CSV with one row per packet. Median and p95 are given because the mean hides the spread. Full analysis: [`analysis/analysis.ipynb`](analysis/analysis.ipynb).
+
+### Baseline: exponential smoothing
+
+Six recordings of about 30 s each (three with a still hand, three with the hand moving in circles), `smoothing = 13`, 0 lost frames in all six.
 
 | | still hand | moving hand |
 |---|---|---|
@@ -34,15 +38,43 @@ All numbers come from six recordings of about 30 s each (three with a still hand
 | Jitter reduction by the smoothing | **64 %** (60 / 64 / 68) | 5 % (4 / 5 / 6) |
 
 - **Arrival latency** is capture timestamp to the moment the packet is received in Unity. **Update latency** is capture timestamp to the `Update()` call that uses it. The handoff between the two is about 2 ms (p95).
-- **Jitter** is the RMS of the frame-to-frame displacement of the position, in Unity world units (the scene maps the image to about 14 x 8 units, so 0.011 is roughly 0.1 % of the width per frame). The smoothing removes most of the jitter of a still hand but almost none while the hand moves, which is expected, since real motion is not noise. What it costs in lag has not been quantified yet.
+- **Jitter** is the RMS of the frame-to-frame displacement of the position, in Unity world units (the scene maps the image to about 14 x 8 units, so 0.011 is roughly 0.1 % of the width per frame). The smoothing removes most of the jitter of a still hand but almost none while the hand moves, which is expected, since real motion is not noise. What it costs in lag is measured in the next section.
 - **Moving a display call out of the send path made no measurable difference.** Moving `cv2.imshow` after `sendto` changed latency by 0.1-0.7 ms, which is within the 1 ms timestamp resolution and the spread between runs ([devlog, 2026-12-01](docs/devlog.md)).
+
+### Exponential smoothing vs One Euro filter
+
+Three still and three moving runs per filter. The One Euro filter lowers the cutoff when the hand is still and raises it when the hand moves fast, so it can reduce both jitter and lag. Parameters were picked by hand (`min_cutoff = 1.2`, `beta = 1.5`, final ease `follow_smoothing = 60`); the moving runs were repeated until their speed matched the baseline, because the One Euro lag depends on speed and the exponential's does not.
+
+| | exponential, `smoothing = 13` | One Euro 1.2 / 1.5 |
+|---|---|---|
+| Lag of the Cube position, moving hand | about 89 ms | about 40 ms |
+| Still-hand jitter, relative to the raw signal | 36 % | 16 % |
+| Update latency, median / p95 | 12 / 14-15 ms | 12 / 15 ms |
+
+- **Lower lag has a price.** Replaying the recorded raw positions through both filters on two sessions (one used to choose parameters, the other to test them), the One Euro filter does not beat the exponential at *equal* amounts of noise passing while the hand moves: lag and that noise lie on one trade-off curve. What the One Euro filter adds is lower jitter on a still hand at a comparable lag, and a lower-lag operating point that lets more noise through during fast movement. Which point to use is a design choice; `min_cutoff` around 1.5-1.8 Hz is supported by both directions, `beta` is not settled by this data.
+- **About 30 ms of the remaining lag is not the filter.** The position is held for a whole packet and then eased towards the filtered target.
+- **Caveats.** The raw still-hand jitter was about twice as high in the One Euro session; the moving runs match in speed but not in pattern; parameters are not tuned for the end-to-end setup. Details in the notebook (sections 10-12) and the [devlog](docs/devlog.md).
+
+### Tracking loss at the image edges
+
+Three runs of 8 deliberate losses each (the fingertip moved slowly down, fast down, and slowly up as a control), with the fingertip's image position recovered from the log.
+
+| | where the hand is lost (fingertip height in the image, 0 = top) |
+|---|---|
+| Slowly downward | 93-97 % of the height (8 of 8), still inside the image |
+| Fast downward swipe | 65-88 % (median 76 %), at 1.8-3.2 image heights per second |
+| Slowly upward | at or beyond the top edge (8 of 8); the tracker kept the hand for up to 0.4 s with the fingertip outside the image |
+
+- **The bottom edge loses the hand early, the top edge does not.** A plausible but untested reason is that moving down takes the palm and wrist out of the image before the fingertip.
+- **Fast movement is lost much higher up**, which no remapping of the range can fix; it is a limit of the tracker at 30 fps.
+- The next step is to remap the vertical range so that the lowest position the tracker can see is the bottom of the Cube's range (an upper limit of about 0.92). This rests on one session and one camera position.
 
 ## Limitations
 
 - **Software pipeline latency only.** The timestamp is taken after the frame is read, so camera exposure and display latency are not included, and the real camera-to-screen latency is higher. Capture timestamps also sit on a ~16 ms grid, probably because `cap.read()` returns on a scheduler tick (unconfirmed), which makes the measured latency slightly optimistic.
-- **Tracking is lost near the bottom of the image.** Seen in two earlier recordings, where the hand moved fast toward the bottom edge; none of the six baseline runs lost a frame. A controlled test is still to do.
+- **Tracking is lost near the bottom of the image, and during fast movement.** Measured above; the remap that handles the bottom edge is not implemented yet, and the fast-movement loss is a tracker limit. None of the six baseline runs lost a frame, because the hand stayed in the middle of the image.
 - **Depth (`z`) is not used.** Single-camera depth from MediaPipe is unreliable, so the Cube moves in 2D.
-- **One hand, one condition.** Measurements are from one machine, one webcam and one lighting setup, in the Unity Editor, not a build. Motion speed in the moving runs was not controlled, so jitter is only compared between the still runs.
+- **One hand, one condition.** Measurements are from one machine, one webcam and one lighting setup, in the Unity Editor, not a build. Jitter on moving runs is not compared across sessions (real motion is not noise); the filter comparison uses runs matched in speed, and the sessions differ in raw noise.
 - **Windows only as written.** The camera is opened with `cv2.CAP_DSHOW`.
 - Accuracy drops in low light, as with any RGB-only tracker.
 
@@ -71,7 +103,7 @@ Requirements: Windows with a webcam, Python 3.13 (tested with 3.13.0), Unity 600
 3. Open the `UnityProject` folder with Unity 6000.6.0f1, open `Assets/Scenes/SampleScene` and press **Play**.
 4. In the terminal from step 1 run `python main.py`. A preview window opens; move your hand in front of the camera. The detected hand is drawn on the preview (the index fingertip, the point sent to Unity, is the larger yellow dot), and "No hand detected" appears when tracking is lost. Press `q` in the preview window to quit.
 
-**Recording a run.** When you stop Play mode, Unity writes one CSV row per received packet to `analysis/data/` (only if packets arrived; the file name includes the timestamp and the smoothing value). New recordings are git-ignored; the nine runs analysed in the notebook (`baseline_*`, `after_*`) and one example run are committed, so the notebook runs straight from a clone. The first sections of the notebook analyse the newest `hand_data_*.csv` in the folder. To run it:
+**Recording a run.** When you stop Play mode, Unity writes one CSV row per received packet to `analysis/data/` (only if packets arrived; the file name includes the timestamp and the filter settings). New recordings are git-ignored; the runs analysed in the notebook (`baseline_*`, `after_*`, `oe_*`, `bottom_*`, `top_*`) and one example run are committed, so the notebook runs straight from a clone. The first sections of the notebook analyse the newest `hand_data_*.csv` in the folder. To run it:
 
 ```powershell
 cd analysis
@@ -95,7 +127,7 @@ jupyter notebook analysis.ipynb
 
 ## Where it is going
 
-Next: comparing exponential smoothing with the One Euro filter on the recorded data, then pinch-to-grab, rotation and scaling, and eventually putting a scanned real object in the scene sized by the hand. See [`docs/roadmap.md`](docs/roadmap.md).
+Next: remapping the vertical range to the tracker's usable area, then pinch-to-grab, rotation and scaling, and eventually putting a scanned real object in the scene sized by the hand. See [`docs/roadmap.md`](docs/roadmap.md).
 
 ## License
 
