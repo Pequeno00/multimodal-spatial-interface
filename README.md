@@ -67,12 +67,12 @@ Three runs of 8 deliberate losses each (the fingertip moved slowly down, fast do
 
 - **The bottom edge loses the hand early, the top edge does not.** A plausible but untested reason is that moving down takes the palm and wrist out of the image before the fingertip.
 - **Fast movement is lost much higher up**, which no remapping of the range can fix; it is a limit of the tracker at 30 fps.
-- The next step is to remap the vertical range so that the lowest position the tracker can see is the bottom of the Cube's range (an upper limit of about 0.92). This rests on one session and one camera position.
+- **Vertical remap.** The receiver maps the image height `[0, yLimit]` onto the Cube's full vertical range (`yLimit = 0.90` in the scene), so the lowest position the tracker can still see is the bottom of the range. On slow downward movement the part of the range the hand could not reach fell from 3-7 % to at most 2.5 % of the travel (median 0 %). The usable range drifted between three sessions by more than the margin (the fingertip was at least 0.93, 0.91 and 0.88 of the way down in all losses of the three sessions, in order), so the limit is a property of the setup and has to be measured again if the camera or seat changes. Fast movement was not re-recorded with the remap.
 
 ## Limitations
 
 - **Software pipeline latency only.** The timestamp is taken after the frame is read, so camera exposure and display latency are not included, and the real camera-to-screen latency is higher. Capture timestamps also sit on a ~16 ms grid, probably because `cap.read()` returns on a scheduler tick (unconfirmed), which makes the measured latency slightly optimistic.
-- **Tracking is lost near the bottom of the image, and during fast movement.** Measured above; the remap that handles the bottom edge is not implemented yet, and the fast-movement loss is a tracker limit. None of the six baseline runs lost a frame, because the hand stayed in the middle of the image.
+- **Tracking is lost near the bottom of the image, and during fast movement.** Measured above; the remap reduces the bottom-edge zone for slow movement (see above), and the fast-movement loss is a tracker limit. None of the six baseline runs lost a frame, because the hand stayed in the middle of the image.
 - **Depth (`z`) is not used.** Single-camera depth from MediaPipe is unreliable, so the Cube moves in 2D.
 - **One hand, one condition.** Measurements are from one machine, one webcam and one lighting setup, in the Unity Editor, not a build. Jitter on moving runs is not compared across sessions (real motion is not noise); the filter comparison uses runs matched in speed, and the sessions differ in raw noise.
 - **Windows only as written.** The camera is opened with `cv2.CAP_DSHOW`.
@@ -127,7 +127,7 @@ jupyter notebook analysis.ipynb
 
 ## Where it is going
 
-Next: remapping the vertical range to the tracker's usable area, then pinch-to-grab, rotation and scaling, and eventually putting a scanned real object in the scene sized by the hand. See [`docs/roadmap.md`](docs/roadmap.md).
+Next: pinch-to-grab, rotation and scaling, and eventually putting a scanned real object in the scene sized by the hand. See [`docs/roadmap.md`](docs/roadmap.md).
 
 ## License
 

@@ -25,15 +25,23 @@ MIN_Y, MAX_Y = -1.13, 6.83
 LONG_LOSS_FRAMES = 10
 
 
-def to_image(world_x, world_y):
-    # inverse of: x_world = lerp(MIN_X, MAX_X, x_img); y_world = lerp(MIN_Y, MAX_Y, 1 - y_img)
-    return (world_x - MIN_X) / (MAX_X - MIN_X), 1 - (world_y - MIN_Y) / (MAX_Y - MIN_Y)
+def to_image(world_x, world_y, y_limit=1.0):
+    # inverse of: x_world = lerp(MIN_X, MAX_X, x_img)
+    #             y_world = lerp(MIN_Y, MAX_Y, 1 - inverse_lerp(0, y_limit, y_img))
+    # y_limit is the Inspector value of UdpReceiver (column `y_limit`; 1.0 = no remap, also for old files).
+    # With y_limit < 1 every y_img at or beyond the limit is stored as the bottom of the range, so a
+    # last-seen y equal to y_limit means "at or beyond the limit".
+    return (world_x - MIN_X) / (MAX_X - MIN_X), y_limit * (1 - (world_y - MIN_Y) / (MAX_Y - MIN_Y))
+
+
+def run_y_limit(d):
+    return float(d["y_limit"].iloc[0]) if "y_limit" in d.columns else 1.0
 
 
 def loss_events(d):
     """One row per loss: frames lost, where the fingertip was last seen, speed before, where it reappears."""
     d = d.reset_index(drop=True)
-    xi, yi = to_image(d["target_x"].to_numpy(), d["target_y"].to_numpy())
+    xi, yi = to_image(d["target_x"].to_numpy(), d["target_y"].to_numpy(), run_y_limit(d))
     seq = d["seq"].to_numpy()
     rows = []
     for i in d.index[d["gap"] > 0]:
