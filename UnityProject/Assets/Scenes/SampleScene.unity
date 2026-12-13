@@ -568,6 +568,7 @@ MonoBehaviour:
   minCutoff: 1.2
   beta: 1.5
   dCutoff: 1
+  yLimit: 0.9
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0
