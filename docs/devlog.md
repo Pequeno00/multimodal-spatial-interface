@@ -205,10 +205,26 @@ The preview window now draws the detected hand so the user can see that tracking
 
 **Conclusion.** The One Euro filter's benefit is a different operating point (low lag at the price of noise while moving, and lower still-hand jitter), not a free improvement. `min_cutoff` near 1.5-1.8 Hz is supported by both directions; `beta` is a design choice that these metrics do not settle. The larger remaining lever on lag is the output stage.
 
+## 2026-12-13: Tracking loss at the image edges (notebook section 13)
+
+**Method.** Three controlled runs with the same camera position: the fingertip moved down slowly until the overlay said "No hand detected" (`bottom_slow_1`), down in a fast swipe (`bottom_fast_1`), and slowly up as a control (`top_slow_1`). A loss is a jump in `seq`; the fingertip's image position is recovered from the logged raw target (`analysis/loss_check.py`). Eight losses (10+ frames) in each run: seven show up as a jump in `seq`, the eighth is at the end of the recording (Unity stopped with the hand out of view) and is taken from the last packet, marked as inferred in the notebook.
+
+**Results**
+- **Slow, bottom:** all 8 losses with the fingertip at 93-97 % of the image height (median 94 %), at about zero speed. The hand reappears at a median of 90 %.
+- **Fast, bottom:** the hand is lost at 65-88 % (median 76 %) at 1.8-3.2 image heights per second. The loss point depends on speed; a remap cannot fix this part.
+- **Slow, top:** all 8 losses with the fingertip at or beyond the top edge. The tracker kept the hand for up to 13 frames (0.43 s) with the fingertip outside the image. Plus 16 short losses (1-4 frames), all within 4 % of the top edge (flicker). The bottom is therefore special; a plausible, untested reason is that moving down pushes the palm and wrist out of the image before the fingertip.
+- **Usable-range limit:** an upper `y` limit of 0.90-0.92 would be reached before every slow loss (8 of 8) and before none of the fast ones (0 of 8 at 0.90 and 0.92). Chosen on the same data it is judged on, from one session.
+
+**Two things to remember when reading recordings**
+- Unity maps positions with `Mathf.Lerp`, which clamps: a logged `y = 0.000` means "at or beyond the top edge", not exactly 0.
+- Single packets with 3 or more lost frames on both sides (3 in the top run) are stray detections (they appear at the bottom of the image in the middle of a loss at the top) and are dropped in the analysis.
+
+**Next.** Remap the vertical range with `Mathf.InverseLerp` and an upper limit of about 0.92 (to be written by Pedro), then re-record a slow downward run to check that the Cube reaches the bottom of its range before the hand is lost. Fast-movement loss is documented as a tracker limit.
+
 ## Open questions and next steps
 
 - **Filter comparison (next):** exponential smoothing is in place (`smoothing = 13`, with lag on fast movement). Next, compare it against the One Euro filter (Casiez et al., CHI 2012), which adapts smoothing to speed to trade lag against jitter. Plan: replay the recorded raw targets through both filters offline in the notebook (after checking the replay reproduces the recorded smoothed position), and compare jitter on the still runs against lag on the motion runs while sweeping each filter's parameters.
-- **Bottom-of-image loss:** remap the usable input range with `Mathf.InverseLerp`, and/or reposition the camera. Now supported by two recordings (see 2026-11-29: Analysis notebook); verify with a controlled slow downward movement and record the `y` value where tracking drops.
+- **Bottom-of-image loss:** measured (see 2026-12-13). Next: remap the vertical range with `Mathf.InverseLerp` (upper limit about 0.92) and re-record a slow downward run to confirm; fast-movement loss stays a documented tracker limit.
 - **Instrumentation (done; measurements to extend):** capture timestamp, sequence number, arrival/update latency, lost-frame counting, per-packet CSV logging and the analysis notebook are in place (see 2026-11-26 to 2026-11-29). Repeated runs and a still-hand recording are done (see 2026-11-29: Baseline runs). The named runs are committed, so the notebook re-runs from a clone. A shared timestamp measures pipeline latency (capture to Unity `Update`) only; camera exposure and display latency need an external method such as slow-motion video.
 - **Latency breakdown (optional):** the `imshow` experiment (2026-12-01) showed no effect. Time `detect_for_video` separately in `main.py` to confirm that inference dominates the ~11 ms arrival latency.
 - **Capture-time granularity:** check whether the ~16 ms grid in `t_capture` comes from `cap.read()` wake-ups or from the clock, and what it implies for the reported latency.
