@@ -15,7 +15,7 @@ Voice + gesture fusion (the original plan) is now an optional stretch, not a cor
 | Stage | Goal | Measurable output | Size | Status |
 |---|---|---|---|---|
 | 0 | Baseline measurements and an honest README | 3x still and 3x motion runs; README that matches the devlog | S | done |
-| 1 | Tracking quality | Exponential vs One Euro filter: jitter, lag, trade-off curve | M | in progress |
+| 1 | Tracking quality | Exponential vs One Euro filter: jitter, lag, trade-off curve | M | done |
 | 2 | Interaction core | Grab, move, rotate, scale; detection precision/recall | L | |
 | 3 | Object to 3D, offline | Photo to `.glb` to Unity, with failure cases | M | |
 | 4 | Live reconstruction loop | Capture-to-interactable time (p50/p95) | L | |
@@ -26,10 +26,10 @@ Voice + gesture fusion (the original plan) is now an optional stretch, not a cor
 ### Stage 0: baseline and README (done)
 - Six baseline recordings (3 still, 3 motion) under the same conditions, a multi-run notebook comparison, and the `imshow`-after-`sendto` experiment (no measurable effect). README rewritten to match the measurements; `requirements.txt` is UTF-8. Results are in `devlog.md`.
 
-### Stage 1: tracking quality
-- The CSV stores the raw `target`, so recorded runs can be **replayed through different filters offline in the notebook** without re-recording.
-- Compare exponential smoothing and the One Euro filter (Casiez et al., CHI 2012) on jitter (spread of the output during still runs), lag (motion runs) and the trade-off curve while sweeping each filter's parameters.
-- Implement the winner in C#. Fix the bottom-of-image tracking loss (`Mathf.InverseLerp` range and/or camera position) after a controlled slow-downward test that records the `y` value where tracking drops.
+### Stage 1: tracking quality (done)
+- The CSV stores the raw `target`, so recorded runs were **replayed through different filters offline in the notebook** without re-recording.
+- Exponential smoothing and the One Euro filter (Casiez et al., CHI 2012) were compared on jitter, lag and the trade-off curve, with parameters chosen on one session and tested on another (notebook sections 10-12). One Euro (1.2 / 1.5, follow ease 60) is the default; the exponential filter stays selectable. The time step comes from the sequence number.
+- Tracking loss at the image edges was measured (section 13). A vertical remap (`yLimit = 0.90`) leaves at most 2.5 % of the Cube's travel unreachable on slow downward movement. Left open: the loss point drifts between sessions (a calibration step would replace the constant) and fast movement was not re-recorded with the remap.
 
 ### Stage 2: interaction core
 - Protocol v2: all 21 landmarks, handedness and world landmarks, with a version field; document it.

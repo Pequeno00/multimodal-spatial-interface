@@ -8,6 +8,7 @@ using System.IO;
 
 public class UdpReceiver : MonoBehaviour
 {
+    private const float CameraFps = 30f;
     private UdpClient udpClient;
     private Thread receiveThread;
     private string receivedData;
@@ -20,7 +21,7 @@ public class UdpReceiver : MonoBehaviour
 
     [SerializeField] private float minX, maxX, minY, maxY;
     [SerializeField] private float smoothing = 13f;
-    [SerializeField] private float followSmoothing = 40f;
+    [SerializeField] private float followSmoothing = 60f;
     [SerializeField] private bool recordData = true;
 
     private long arrivalLatencySum = 0;
@@ -29,7 +30,6 @@ public class UdpReceiver : MonoBehaviour
     private int previousSeq = -1;
     private int lostFrames = 0;
     private const int LogWindow = 30;
-    private long previousCaptureMs = 0;
 
     StringBuilder sb = new StringBuilder();
     private int rowCount = 0;
@@ -45,9 +45,9 @@ public class UdpReceiver : MonoBehaviour
         public int seq;
     }
 
-    [SerializeField] private FilterMode filterMode = FilterMode.Exponential;
-    [SerializeField] private float minCutoff = 1.0f;
-    [SerializeField] private float beta = 0.0f;
+    [SerializeField] private FilterMode filterMode = FilterMode.OneEuro;
+    [SerializeField] private float minCutoff = 1.2f;
+    [SerializeField] private float beta = 1.5f;
     [SerializeField] private float dCutoff = 1.0f;
     [SerializeField] private float yLimit = 1.0f;
 
@@ -168,7 +168,7 @@ public class UdpReceiver : MonoBehaviour
                 filterY.Reset();
             }
 
-            float dt = (handData.t - previousCaptureMs) / 1000f;
+            float dt = (handData.seq - previousSeq) / CameraFps;
             if (filterMode == FilterMode.OneEuro)
             {
                 targetPosition = new Vector3(filterX.Filter(rawTarget.x, dt), filterY.Filter(rawTarget.y, dt), rawTarget.z);
@@ -179,7 +179,6 @@ public class UdpReceiver : MonoBehaviour
             }
 
             previousSeq = handData.seq;
-            previousCaptureMs = handData.t;
 
             long arrivalLatencyMs = arrivalTimeMs - handData.t;
             long updateLatencyMs = updateTimeMs - handData.t;
