@@ -28,6 +28,7 @@ public class UdpReceiver : MonoBehaviour
     private long updateLatencySum = 0;
     private int packetCount = 0;
     private int previousSeq = -1;
+    private string lastHand;
     private int lostFrames = 0;
     private const int LogWindow = 30;
 
@@ -43,6 +44,10 @@ public class UdpReceiver : MonoBehaviour
         public float z;
         public long t;
         public int seq;
+        public int v;
+        public string hand;
+        public float[] wl;
+        public float[] lm;
     }
 
     [SerializeField] private FilterMode filterMode = FilterMode.OneEuro;
@@ -155,6 +160,18 @@ public class UdpReceiver : MonoBehaviour
             int gap = 0;
             HandData handData = JsonUtility.FromJson<HandData>(data);
             rawTarget = new Vector3(Mathf.Lerp(minX, maxX, handData.x), Mathf.Lerp(minY, maxY, 1 - Mathf.InverseLerp(0, yLimit, handData.y)), rawTarget.z);
+
+            bool hasLandmarks = handData.wl != null && handData.lm != null && handData.wl.Length == 63 && handData.lm.Length == 63;
+
+            if (!hasLandmarks)
+            {
+                Debug.LogWarning($"Received data with invalid wl or lm arrays. Seq: {handData.seq}");
+            }
+            if (hasLandmarks && handData.hand != lastHand)
+            {
+                Debug.Log($"Processing hand data. Seq: {handData.seq}, lm.Length: {handData.lm?.Length}, wl.Length: {handData.wl?.Length}");
+                lastHand = handData.hand;
+            }
 
             if (previousSeq != -1 && handData.seq > previousSeq + 1)
             {
