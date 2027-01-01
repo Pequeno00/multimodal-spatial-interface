@@ -8,7 +8,7 @@ A webcam hand-tracking pipeline that moves a 3D object in Unity in real time, bu
 
 ## What it does
 
-Python reads the webcam, detects one hand with MediaPipe, and sends the index fingertip position over UDP to Unity, where a C# script smooths it and moves a Cube. The point of the project is less the demo itself than knowing how well it works: every frame carries a capture timestamp and a sequence number, so latency and lost frames can be measured instead of guessed.
+Python reads the webcam, detects one hand with MediaPipe, and sends the hand landmarks over UDP to Unity, where a C# script smooths the index fingertip position and moves a Cube with it. The point of the project is less the demo itself than knowing how well it works: every frame carries a capture timestamp and a sequence number, so latency and lost frames can be measured instead of guessed.
 
 ## Architecture
 
@@ -16,8 +16,8 @@ Python reads the webcam, detects one hand with MediaPipe, and sends the index fi
 webcam -> Python (OpenCV + MediaPipe HandLandmarker) -> UDP JSON, 127.0.0.1:5052 -> Unity 6 (C#) -> Cube
 ```
 
-1. **Vision node (`spatial-interface/main.py`).** Captures frames, runs the MediaPipe HandLandmarker (Tasks API, `VIDEO` running mode, one hand) and sends `{x, y, z, t, seq}` for the index fingertip: normalised image coordinates, capture time (Unix ms) and a frame counter. Nothing is sent for frames without a hand.
-2. **Transport.** One small JSON datagram per frame over UDP on localhost. UDP is used because a late position is worthless; a lost packet is simply replaced by the next one.
+1. **Vision node (`spatial-interface/main.py`).** Captures frames, runs the MediaPipe HandLandmarker (Tasks API, `VIDEO` running mode, one hand) and sends `{x, y, z, t, seq}` for the index fingertip (normalised image coordinates, capture time in Unix ms, frame counter), plus `v = 2`, `hand` (`"Left"` / `"Right"`, swapped in Python because MediaPipe reported the opposite hand in this setup) and all 21 landmarks as flat lists of 63 numbers: `lm` (image) and `wl` (world, metres). Nothing is sent for frames without a hand. The Cube still uses only the fingertip; the other landmarks are for the gestures to come.
+2. **Transport.** One JSON datagram (about 1.2 KB) per frame over UDP on localhost. UDP is used because a late position is worthless; a lost packet is simply replaced by the next one.
 3. **Render node (`UnityProject/Assets/Scripts/UdpReceiver.cs`).** A background thread blocks on the socket and keeps only the latest message under a lock (blocking in `Update()` would freeze the Editor). `Update()` reads it on the main thread, maps it to the scene, filters it (frame-rate-independent exponential smoothing, or a [One Euro filter](https://gery.casiez.net/1euro/), selectable in the Inspector, One Euro by default), and moves the Cube. The One Euro filter takes its time step from the sequence number (30 fps), not from the capture timestamps, which sit on a 16 ms grid. Unity's API is main-thread only, hence the handoff.
 
 Design notes and the reasoning behind each step are in [`docs/devlog.md`](docs/devlog.md).
@@ -101,7 +101,7 @@ Requirements: Windows with a webcam, Python 3.13 (tested with 3.13.0), Unity 600
    ```
 
 3. Open the `UnityProject` folder with Unity 6000.6.0f1, open `Assets/Scenes/SampleScene` and press **Play**.
-4. In the terminal from step 1 run `python main.py`. A preview window opens; move your hand in front of the camera. The detected hand is drawn on the preview (the index fingertip, the point sent to Unity, is the larger yellow dot), and "No hand detected" appears when tracking is lost. Press `q` in the preview window to quit.
+4. In the terminal from step 1 run `python main.py`. A preview window opens; move your hand in front of the camera. The detected hand is drawn on the preview (the index fingertip, the point the Cube follows, is the larger yellow dot), and "No hand detected" appears when tracking is lost. Press `q` in the preview window to quit.
 
 **Recording a run.** When you stop Play mode, Unity writes one CSV row per received packet to `analysis/data/` (only if packets arrived; the file name includes the timestamp and the filter settings). New recordings are git-ignored; the runs analysed in the notebook (`baseline_*`, `after_*`, `oe_*`, `bottom_*`, `top_*`) and one example run are committed, so the notebook runs straight from a clone. The first sections of the notebook analyse the newest `hand_data_*.csv` in the folder. To run it:
 

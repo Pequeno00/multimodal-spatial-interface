@@ -248,6 +248,18 @@ Two small changes that close stage 1.
 - **`dt` from `seq`.** The C# One Euro filter took `dt` from the capture timestamps, which sit on a 16 ms grid (32/48 ms intervals) while the camera delivers a steady 30.0 fps. It now uses `(seq - previousSeq) / 30`, as the notebook replay in section 12 does. `previousCaptureMs` is gone. A sender restart resets the filters before `dt` is computed, and the first sample after a reset ignores `dt`. A hand lost for N frames gives `dt = (N + 1) / 30`. The constant 30 assumes the camera runs at 30 fps and has to change with it. The exponential mode uses `Time.deltaTime` and is unaffected.
 - **Not re-measured.** The earlier replay showed a small effect of the timestamp grid on One Euro (motion noise 89 % vs 86 % of raw), so the README numbers were not redone. A motion run checked with `motion_check.py` and replayed with `dt` from `seq` would confirm that the C# matches the notebook.
 
+## 2026-12-14 to 2026-12-31: Protocol v2, all landmarks and handedness (stage 2)
+
+**Packet.** The v1 fields (`x, y, z, t, seq`) are unchanged, so the older receiver logic and the analysis keep working. New fields: `v = 2`, `hand` (`"Left"` / `"Right"`), `lm` (21 image landmarks) and `wl` (21 world landmarks, metres). `lm` and `wl` are flat lists `x0, y0, z0, x1, ...` of 63 floats rounded to 4 decimals, because Unity's `JsonUtility` does not parse arrays of arrays.
+
+**Design.** Python only reports what it sees; gestures will be computed in Unity, where the time step comes from `seq` and a logged unthresholded value can be replayed against different thresholds offline, as was done for the filters. The world landmarks are sent so that distances are not distorted by the image aspect ratio, and for the metric-scale stage later.
+
+**Measured.** Packets are about 1,170-1,215 bytes, so the test listener's 1024-byte buffer was raised to 65535. Both arrays arrive in Unity with 63 elements. Arrival latency in the Console windows stayed at about 10-11 ms (baseline median 11.3 ms); this is a glance at the live log, not a controlled recording.
+
+**Handedness is reversed in this setup.** A raised left hand was reported as `Right` and a right hand as `Left`, so `main.py` swaps the label. The cause is not confirmed (a webcam that already mirrors the image, which `cv2.flip` would undo, is one possibility; not tested). After the swap, 36 of 37 packets were right for the left hand and 42 of 43 for the right. In both captures the wrong one was the first packet after the hand appeared. Two cases do not make a rule, but nothing should depend on the label of a single packet; use a short majority vote or skip the first frames.
+
+**Unity side.** `HandData` declares the new fields and a packet counts as a full hand only if both arrays exist and have 63 elements. Open: the invalid-packet path is untested, its warning repeats on every bad packet, and the hand-change log does not print the label.
+
 ## Open questions and next steps
 
 - **Filter comparison (done):** see 2026-12-01 to 2026-12-03 and 2026-12-13 (defaults). Optional: confirm end to end that the C# filter with `dt` from `seq` matches the replay on a speed-matched motion run.

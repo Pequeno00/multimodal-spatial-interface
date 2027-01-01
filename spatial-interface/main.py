@@ -21,6 +21,14 @@ options = HandLandmarkerOptions(
 )
 detector = HandLandmarker.create_from_options(options)
 
+def flatten(landmarks):
+    flat = []
+    for landmark in landmarks:
+        flat.append(round(landmark.x, 4))
+        flat.append(round(landmark.y, 4))
+        flat.append(round(landmark.z, 4))
+    return flat
+
 
 def draw_hand(frame, hand_landmarks):
     height, width = frame.shape[:2]
@@ -80,7 +88,17 @@ def main():
         if (results.hand_landmarks):
             ponta_indicador = results.hand_landmarks[0][8]
             pulso = results.hand_landmarks[0][0]
-            mensagem = json.dumps({"x": ponta_indicador.x, "y": ponta_indicador.y, "z": ponta_indicador.z, "t": t, "seq": seq})
+            normalized_landmarks = results.hand_landmarks[0]
+            world_landmarks = results.hand_world_landmarks[0]
+            hand_label =  results.handedness[0][0].category_name
+            # In this setup MediaPipe reports the opposite hand (left hand -> "Right",
+            # right hand -> "Left", checked 2026-12-14), so we swap it. Cause not
+            # confirmed. The first packet after a hand appears can still be wrong.
+            if hand_label == "Left":
+                hand_label = "Right"
+            else:
+                hand_label = "Left"
+            mensagem = json.dumps({"x": ponta_indicador.x, "y": ponta_indicador.y, "z": ponta_indicador.z, "t": t, "seq": seq, "v": 2, "hand": hand_label, "lm": flatten(normalized_landmarks), "wl": flatten(world_landmarks)})
             sock.sendto(mensagem.encode(), ("127.0.0.1", 5052))
             draw_hand(frame, results.hand_landmarks[0])
         else:
